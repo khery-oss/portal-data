@@ -1,6 +1,7 @@
 import io
 import os
-import re
+import time
+
 import pandas as pd
 import plotly.graph_objects as go
 import requests
@@ -14,17 +15,137 @@ st.set_page_config(
 
 st.title("💻 Digital Society & Economy - Indonesia")
 st.markdown(
-    "Eksplorasi komprehensif **inklusi keuangan & pembayaran digital, infrastruktur & akses digital, "
-    "dan tata kelola digital Indonesia** dari sumber resmi internasional."
+    "Eksplorasi komprehensif **inklusi keuangan & pembayaran digital serta tata kelola digital Indonesia** "
+    "dari sumber resmi internasional. Indikator infrastruktur & akses digital (internet, seluler, broadband) "
+    "tersedia di modul **World Bank** melalui topik cepat *Digital & ICT*."
 )
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 }
+MAX_RETRY = 3
+BATAS_WAKTU = 45  # detik per percobaan
 
-tab_findex, tab_ict, tab_dsp = st.tabs([
+
+# =============================================================================
+# LAPISAN API (World Bank Findex)
+# =============================================================================
+def get_dengan_retry(url: str) -> requests.Response:
+    """GET dengan pengulangan otomatis untuk timeout, koneksi putus, HTTP 429, dan HTTP 5xx.
+    Jeda antar percobaan 2 lalu 4 detik. Gagal di percobaan terakhir = exception (tidak ikut di-cache)."""
+    for percobaan in range(MAX_RETRY):
+        terakhir = percobaan == MAX_RETRY - 1
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=BATAS_WAKTU)
+        except requests.RequestException as e:
+            if terakhir:
+                raise RuntimeError(
+                    f"Server World Bank tidak merespons setelah {MAX_RETRY} percobaan ({type(e).__name__}). "
+                    "Server mungkin sedang lambat, coba lagi beberapa saat."
+                )
+            time.sleep(2 * (percobaan + 1))
+            continue
+        if r.status_code == 429 or r.status_code >= 500:
+            if terakhir:
+                raise RuntimeError(
+                    f"Server World Bank menolak atau gagal merespons (HTTP {r.status_code}) "
+                    f"setelah {MAX_RETRY} percobaan. Coba lagi beberapa saat."
+                )
+            time.sleep(2 * (percobaan + 1))
+            continue
+        return r
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_findex_indicators():
+    """Katalog Findex live (source=33). Gagal = exception (tidak ikut di-cache), bukan daftar kosong."""
+    base = "https://api.worldbank.org/v2/indicator?source=33&format=json&per_page=3000"
+    res = get_dengan_retry(base)
+    if res.status_code != 200:
+        raise RuntimeError(f"HTTP {res.status_code} dari server World Bank.")
+    data = res.json()
+    if not isinstance(data, list) or len(data) < 2 or not data[1]:
+        raise RuntimeError("Respons katalog kosong atau bentuknya tidak dikenali.")
+    items = list(data[1])
+    for halaman in range(2, int(data[0].get("pages", 1)) + 1):
+        rp = get_dengan_retry(f"{base}&page={halaman}")
+        if rp.status_code != 200:
+            raise RuntimeError(f"HTTP {rp.status_code} pada halaman {halaman} katalog.")
+        items.extend(rp.json()[1] or [])
+    indicators = []
+    for item in items:
+        ind_id = item.get("id")
+        ind_name = item.get("name")
+        if ind_id and ind_name:
+            indicators.append({
+                "id": ind_id,
+                "name": ind_name,
+                "sourceNote": item.get("sourceNote", ""),
+                "sourceOrg": item.get("sourceOrganization", "World Bank"),
+            })
+    return indicators
+
+
+def tarik_data_idn(kode: str):
+    """Semua halaman data Indonesia untuk satu indikator. Mengembalikan (meta, items).
+    Error API, jumlah baris tidak lengkap, atau baris negara lain ditolak dengan exception."""
+    url = f"https://api.worldbank.org/v2/country/IDN/indicator/{kode}?format=json&per_page=1000"
+    r = get_dengan_retry(url)
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code} dari server World Bank.")
+    payload = r.json()
+    if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
+        raise RuntimeError("Bentuk respons tidak dikenali.")
+    meta = payload[0]
+    if "message" in meta:
+        pesan = meta["message"]
+        if isinstance(pesan, list):
+            pesan = "; ".join(str(m.get("value", m)) if isinstance(m, dict) else str(m) for m in pesan)
+        raise RuntimeError(f"API World Bank menolak permintaan: {pesan}")
+    items = list(payload[1] or []) if len(payload) > 1 else []
+    for halaman in range(2, int(meta.get("pages", 1)) + 1):
+        rp = get_dengan_retry(f"{url}&page={halaman}")
+        if rp.status_code != 200:
+            raise RuntimeError(f"HTTP {rp.status_code} pada halaman {halaman}.")
+        pj = rp.json()
+        items.extend((pj[1] if len(pj) > 1 else None) or [])
+    total = meta.get("total")
+    if total is not None and len(items) != int(total):
+        raise RuntimeError(
+            f"Jumlah baris terkumpul ({len(items)}) tidak sama dengan total di API ({total}). Data ditolak."
+        )
+    for it in items:
+        iso = it.get("countryiso3code")
+        if iso and iso != "IDN":
+            raise RuntimeError(f"Baris negara {iso} muncul pada penarikan Indonesia. Data ditolak.")
+    return meta, items
+
+
+# =============================================================================
+# DATA DSP (CSV lokal)
+# =============================================================================
+@st.cache_data(show_spinner=False)
+def load_dsp():
+    paths = ["DSP_CY_IDN.csv", "data/DSP_CY_IDN.csv"]
+    for p in paths:
+        if os.path.exists(p):
+            try:
+                return pd.read_csv(p, low_memory=False)
+            except Exception as e:
+                st.error(f"Gagal membaca file DSP: {e}")
+                return None
+    return None
+
+
+# kolom identitas yang bukan variabel data
+DSP_KOLOM_IDENTITAS = {
+    "country_name", "country_text_id", "country_id", "year", "historical_date",
+    "project", "historical", "histname", "codingstart", "codingend", "COWcode",
+}
+
+
+tab_findex, tab_dsp = st.tabs([
     "💳 Inklusi Keuangan & Pembayaran Digital",
-    "💻 Infrastruktur & Akses Digital",
     "🛡️ Tata Kelola Digital (DSP)"
 ])
 
@@ -38,36 +159,14 @@ with tab_findex:
         "dari **World Bank Global Findex** via World Bank Data API — *100% Live API*."
     )
 
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def load_findex_indicators():
-        indicators = []
-        # Source 33 = Global Financial Inclusion (Findex)
-        url = "https://api.worldbank.org/v2/indicator?source=33&format=json&per_page=3000"
-        try:
-            res = requests.get(url, headers=HEADERS, timeout=25)
-            if res.status_code != 200:
-                return []
-            data = res.json()
-            if len(data) > 1 and data[1]:
-                for item in data[1]:
-                    ind_id = item.get("id")
-                    ind_name = item.get("name")
-                    if ind_id and ind_name:
-                        indicators.append({
-                            "id": ind_id,
-                            "name": ind_name,
-                            "sourceNote": item.get("sourceNote", ""),
-                        })
-        except Exception:
-            pass
-        return indicators
+    try:
+        with st.spinner("Menghubungkan ke katalog World Bank Findex..."):
+            findex_indicators = load_findex_indicators()
+    except Exception as e:
+        findex_indicators = None
+        st.error(f"Gagal memuat katalog Findex: {e}")
 
-    with st.spinner("Menghubungkan ke katalog World Bank Findex..."):
-        findex_indicators = load_findex_indicators()
-
-    if not findex_indicators:
-        st.error("Gagal memuat katalog Findex. Periksa koneksi internet.")
-    else:
+    if findex_indicators:
         query_fin = st.text_input(
             "🔍 Cari indikator Findex:",
             placeholder="Contoh: account, mobile, payment, credit, digital, saved, borrowed",
@@ -81,9 +180,9 @@ with tab_findex:
                 ind for ind in findex_indicators
                 if any(t in ind["name"].lower() or t in ind["id"].lower() for t in tokens_fin)
             ]
-            results_fin = sorted(results_fin, key=lambda x: len(x["name"]))
         else:
-            results_fin = sorted(findex_indicators, key=lambda x: len(x["name"]))
+            results_fin = list(findex_indicators)
+        results_fin = sorted(results_fin, key=lambda x: (len(x["name"]), x["name"]))
 
         if not results_fin:
             st.warning("Tidak ditemukan indikator Findex untuk kata kunci tersebut.")
@@ -96,240 +195,104 @@ with tab_findex:
                 format_func=lambda x: x["name"],
                 key="sel_fin"
             )
+            link_fin = f"https://data.worldbank.org/indicator/{sel_fin['id']}?locations=ID"
 
             with st.expander("ℹ️ Metadata & Definisi", expanded=False):
                 st.markdown(f"**Kode Indikator:** `{sel_fin['id']}`")
-                st.markdown(f"**Sumber:** World Bank Global Findex Database")
+                st.markdown(f"**Sumber:** {sel_fin['sourceOrg']}")
                 if sel_fin.get("sourceNote"):
                     st.markdown(f"**Definisi:** {sel_fin['sourceNote']}")
-                st.markdown("🔗 [World Bank Global Findex](https://www.worldbank.org/en/publication/globalfindex)")
+                st.markdown(f"🔗 [Lihat di World Bank]({link_fin}) · [World Bank Global Findex](https://www.worldbank.org/en/publication/globalfindex)")
 
             if st.button("📊 Ambil Data Findex Indonesia", type="primary", key="btn_fin"):
                 with st.spinner(f"Menarik data untuk '{sel_fin['name']}'..."):
                     try:
-                        url_data = (
-                            f"https://api.worldbank.org/v2/country/IDN/indicator/{sel_fin['id']}"
-                            f"?format=json&per_page=1000"
-                        )
-                        res = requests.get(url_data, headers=HEADERS, timeout=20)
+                        meta_resp, items_api = tarik_data_idn(sel_fin["id"])
                         records = []
-                        if res.status_code == 200:
-                            payload = res.json()
-                            if len(payload) > 1 and isinstance(payload[1], list):
-                                for item in payload[1]:
-                                    thn = item.get("date")
-                                    val = item.get("value")
-                                    if thn is not None and val is not None:
-                                        try:
-                                            records.append({"Tahun": int(thn), "nilai_raw": round(float(val), 4)})
-                                        except (ValueError, TypeError):
-                                            continue
-
+                        for item in items_api:
+                            thn = item.get("date")
+                            val = item.get("value")
+                            if thn is not None and val is not None:
+                                try:
+                                    records.append({"Tahun": int(thn), "Nilai": float(val)})
+                                except (ValueError, TypeError):
+                                    continue
                         if not records:
-                            st.warning("Data untuk Indonesia belum tersedia pada indikator ini.")
+                            st.session_state["findex_hasil"] = {"kosong": True, "nama": sel_fin["name"]}
                         else:
-                            val_col = "Nilai (%)"
-                            df_fin = (
+                            df_new = (
                                 pd.DataFrame(records)
-                                .groupby("Tahun", as_index=False)["nilai_raw"]
-                                .mean().round(2)
-                                .rename(columns={"nilai_raw": val_col})
-                                .sort_values("Tahun")
+                                .sort_values(by="Tahun", ascending=True)
+                                .reset_index(drop=True)
                             )
-                            st.success(f"Berhasil menarik **{len(df_fin)}** observasi dari World Bank Findex!")
-                            st.divider()
-
-                            c1, c2 = st.columns(2)
-                            c1.download_button("📥 Unduh CSV", df_fin.to_csv(index=False).encode("utf-8"),
-                                f"Findex_IDN_{sel_fin['id']}.csv", "text/csv", key="dl_fin_csv")
-                            buf = io.BytesIO()
-                            with pd.ExcelWriter(buf, engine="openpyxl") as w:
-                                df_fin.to_excel(w, index=False, sheet_name="Findex")
-                            c2.download_button("📊 Unduh Excel (.xlsx)", buf.getvalue(),
-                                f"Findex_IDN_{sel_fin['id']}.xlsx",
-                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                key="dl_fin_xl")
-
-                            fig = go.Figure()
-                            fig.add_trace(go.Scatter(
-                                x=df_fin["Tahun"], y=df_fin[val_col],
-                                mode="lines+markers", name="Indonesia (Findex)",
-                                line=dict(width=2.5, color="#2ca02c"), marker=dict(size=7),
-                                hovertemplate="Tahun %{x}<br>Nilai: %{y:.2f}%<extra></extra>"
-                            ))
-                            fig.update_layout(
-                                xaxis=dict(title="Tahun", tickmode="linear"),
-                                yaxis=dict(title="Nilai (%)"),
-                                hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
-                            )
-                            st.plotly_chart(fig, use_container_width=True)
-
-                            with st.expander("📋 Tabel Lengkap"):
-                                st.dataframe(df_fin.sort_values("Tahun", ascending=False), use_container_width=True)
+                            df_new["Indikator"] = sel_fin["name"]
+                            df_new["Kode Indikator"] = sel_fin["id"]
+                            df_new["Organisasi Sumber"] = sel_fin["sourceOrg"]
+                            if meta_resp.get("lastupdated"):
+                                df_new["Pembaruan WDI"] = meta_resp["lastupdated"]
+                            st.session_state["findex_hasil"] = {
+                                "kosong": False, "df": df_new, "nama": sel_fin["name"],
+                                "id": sel_fin["id"], "link": link_fin,
+                            }
                     except Exception as e:
+                        st.session_state["findex_hasil"] = None
                         st.error(f"Gagal mengambil data: {e}")
 
-# =============================================================================
-# TAB 2: ICT & DIGITAL INFRASTRUCTURE — LIVE API (WB WDI)
-# =============================================================================
-with tab_ict:
-    st.subheader("💻 Infrastruktur & Akses Digital Indonesia")
-    st.markdown(
-        "Indikator akses internet, mobile, broadband, ekspor TIK, dan teknologi tinggi "
-        "dari **World Bank World Development Indicators** — *100% Live API*."
-    )
+            hasil_fin = st.session_state.get("findex_hasil")
+            if hasil_fin:
+                if hasil_fin["kosong"]:
+                    st.warning(
+                        f"Indikator **'{hasil_fin['nama']}'** terdaftar di World Bank namun data untuk Indonesia "
+                        "belum tersedia. Silakan pilih indikator lain."
+                    )
+                else:
+                    df_fin = hasil_fin["df"]
+                    st.success(f"Berhasil menarik **{len(df_fin)}** observasi dari World Bank Findex!")
+                    if df_fin["Tahun"].duplicated().any():
+                        st.warning(
+                            "Ada lebih dari satu nilai untuk tahun yang sama. Semua baris ditampilkan apa adanya, "
+                            "tanpa diratakan."
+                        )
+                    st.divider()
+                    st.markdown(f"🔗 **Halaman Resmi World Bank:** [{hasil_fin['nama']}]({hasil_fin['link']})")
 
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def load_ict_indicators():
-        indicators = []
-        url = "https://api.worldbank.org/v2/indicator?source=2&format=json&per_page=3000"
-        try:
-            res = requests.get(url, headers=HEADERS, timeout=25)
-            if res.status_code != 200:
-                return []
-            data = res.json()
-            if len(data) > 1 and data[1]:
-                for item in data[1]:
-                    ind_id = item.get("id", "")
-                    ind_name = item.get("name", "")
-                    ict_keywords = ["internet", "mobile", "broadband", "telecom", "ict",
-                                    "technology", "digital", "secure server",
-                                    "information", "communication", "ecommerce", "e-commerce"]
-                    if ind_id and ind_name and any(
-                        kw in ind_name.lower() or kw in ind_id.lower()
-                        for kw in ict_keywords
-                    ):
-                        indicators.append({
-                            "id": ind_id,
-                            "name": ind_name,
-                            "sourceNote": item.get("sourceNote", ""),
-                            "sourceOrg": item.get("sourceOrganization", "World Bank")
-                        })
-        except Exception:
-            pass
-        return indicators
+                    c1, c2 = st.columns(2)
+                    c1.download_button("📥 Unduh CSV", df_fin.to_csv(index=False).encode("utf-8"),
+                        f"Findex_IDN_{hasil_fin['id']}.csv", "text/csv", key="dl_fin_csv", on_click="ignore")
+                    buf = io.BytesIO()
+                    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+                        df_fin.to_excel(w, index=False, sheet_name="Findex")
+                    c2.download_button("📊 Unduh Excel (.xlsx)", buf.getvalue(),
+                        f"Findex_IDN_{hasil_fin['id']}.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key="dl_fin_xl", on_click="ignore")
 
-    with st.spinner("Menghubungkan ke katalog ICT World Bank..."):
-        ict_indicators = load_ict_indicators()
+                    fig = go.Figure()
+                    fig.add_trace(go.Scatter(
+                        x=df_fin["Tahun"], y=df_fin["Nilai"],
+                        mode="lines+markers", name="Indonesia (Findex)",
+                        line=dict(width=2.5, color="#2ca02c"), marker=dict(size=7),
+                        hovertemplate="Tahun %{x}<br>Nilai: %{y:,}<extra></extra>"
+                    ))
+                    fig.update_layout(
+                        xaxis=dict(title="Tahun", tickmode="linear"),
+                        yaxis=dict(title=hasil_fin["nama"]),
+                        hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
 
-    if not ict_indicators:
-        st.error("Gagal memuat katalog indikator ICT.")
-    else:
-        query_ict = st.text_input(
-            "🔍 Cari indikator digital & ICT (Bahasa Inggris):",
-            placeholder="Contoh: internet · mobile · broadband · telecom · ICT · technology · secure · ecommerce",
-            value="",
-            key="q_ict"
-        ).strip()
-
-        if not query_ict:
-            st.info("Ketik kata kunci untuk mencari indikator. Contoh: **internet**, **mobile**, **broadband**, **telecom**, **ICT**.")
-        else:
-            tokens_ict = query_ict.lower().split()
-            results_ict = [
-                ind for ind in ict_indicators
-                if any(t in ind["name"].lower() or t in ind["id"].lower() for t in tokens_ict)
-            ]
-            results_ict = sorted(results_ict, key=lambda x: len(x["name"]))
-
-            if not results_ict:
-                st.warning("Tidak ditemukan indikator ICT untuk kata kunci tersebut.")
-            else:
-                st.success(f"Ditemukan **{len(results_ict)}** indikator digital/ICT.")
-
-                sel_ict = st.selectbox(
-                    "Pilih Indikator:",
-                    options=results_ict,
-                    format_func=lambda x: x["name"],
-                    key="sel_ict"
-                )
-
-                with st.expander("ℹ️ Metadata & Definisi", expanded=False):
-                    st.markdown(f"**Kode Indikator:** `{sel_ict['id']}`")
-                    st.markdown(f"**Sumber:** {sel_ict['sourceOrg']}")
-                    if sel_ict.get("sourceNote"):
-                        st.markdown(f"**Definisi:** {sel_ict['sourceNote']}")
-                    st.markdown(f"🔗 [Lihat di World Bank](https://data.worldbank.org/indicator/{sel_ict['id']}?locations=ID)")
-
-                if st.button("📊 Ambil Data ICT Indonesia", type="primary", key="btn_ict"):
-                    with st.spinner(f"Menarik data untuk '{sel_ict['name']}'..."):
-                        try:
-                            url_ict = (
-                                f"https://api.worldbank.org/v2/country/IDN/indicator/{sel_ict['id']}"
-                                f"?format=json&per_page=1000"
-                            )
-                            res = requests.get(url_ict, headers=HEADERS, timeout=20)
-                            records = []
-                            if res.status_code == 200:
-                                payload = res.json()
-                                if len(payload) > 1 and isinstance(payload[1], list):
-                                    for item in payload[1]:
-                                        thn = item.get("date")
-                                        val = item.get("value")
-                                        if thn is not None and val is not None:
-                                            try:
-                                                records.append({"Tahun": int(thn), "nilai_raw": round(float(val), 4)})
-                                            except (ValueError, TypeError):
-                                                continue
-
-                            if not records:
-                                st.warning("Data untuk Indonesia belum tersedia pada indikator ini.")
-                            else:
-                                name_lower = sel_ict["name"].lower()
-                                if "%" in sel_ict["name"]:
-                                    unit = "%"
-                                elif "per 100" in name_lower:
-                                    unit = "Per 100 Orang"
-                                elif "per 1 million" in name_lower or "per million" in name_lower:
-                                    unit = "Per 1 Juta Orang"
-                                elif "usd" in name_lower or "current us$" in name_lower or "(cd)" in name_lower:
-                                    unit = "USD"
-                                else:
-                                    unit = "Nilai"
-
-                                val_col = f"Nilai ({unit})"
-                                df_ict = (
-                                    pd.DataFrame(records)
-                                    .groupby("Tahun", as_index=False)["nilai_raw"]
-                                    .mean().round(2)
-                                    .rename(columns={"nilai_raw": val_col})
-                                    .sort_values("Tahun")
-                                )
-                                st.success(f"Berhasil menarik **{len(df_ict)}** observasi!")
-                                st.divider()
-
-                                c1, c2 = st.columns(2)
-                                c1.download_button("📥 Unduh CSV", df_ict.to_csv(index=False).encode("utf-8"),
-                                    f"ICT_IDN_{sel_ict['id']}.csv", "text/csv", key="dl_ict_csv")
-                                buf = io.BytesIO()
-                                with pd.ExcelWriter(buf, engine="openpyxl") as w:
-                                    df_ict.to_excel(w, index=False, sheet_name="ICT Data")
-                                c2.download_button("📊 Unduh Excel (.xlsx)", buf.getvalue(),
-                                    f"ICT_IDN_{sel_ict['id']}.xlsx",
-                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                    key="dl_ict_xl")
-
-                                fig = go.Figure()
-                                fig.add_trace(go.Scatter(
-                                    x=df_ict["Tahun"], y=df_ict[val_col],
-                                    mode="lines+markers", name="Indonesia (WB WDI)",
-                                    line=dict(width=2.5, color="#1f77b4"), marker=dict(size=7),
-                                    hovertemplate=f"Tahun %{{x}}<br>Nilai: %{{y:,.2f}} {unit}<extra></extra>"
-                                ))
-                                fig.update_layout(
-                                    xaxis=dict(title="Tahun", tickmode="linear"),
-                                    yaxis=dict(title=unit),
-                                    hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
-                                )
-                                st.plotly_chart(fig, use_container_width=True)
-
-                                with st.expander("📋 Tabel Lengkap"):
-                                    st.dataframe(df_ict.sort_values("Tahun", ascending=False), use_container_width=True)
-                        except Exception as e:
-                            st.error(f"Gagal mengambil data: {e}")
+                    with st.expander("📋 Tabel Lengkap"):
+                        tabel = df_fin.sort_values("Tahun", ascending=False)
+                        st.dataframe(
+                            pd.DataFrame({
+                                "Tahun": tabel["Tahun"],
+                                "Nilai": tabel["Nilai"].map(lambda v: repr(float(v))),
+                            }),
+                            use_container_width=True, hide_index=True
+                        )
 
 # =============================================================================
-# TAB 3: DIGITAL SOCIETY PROJECT (DSP) — CSV LOKAL
+# TAB 2: DIGITAL SOCIETY PROJECT (DSP) — CSV LOKAL
 # =============================================================================
 with tab_dsp:
     st.subheader("🛡️ Digital Society Project (DSP) - Tata Kelola & Kebebasan Digital")
@@ -338,17 +301,20 @@ with tab_dsp:
         "dari **Digital Society Project (DSP)** — data berbasis file CSV resmi DSP."
     )
 
-    @st.cache_data(show_spinner=False)
-    def load_dsp():
-        paths = ["DSP_CY_IDN.csv", "data/DSP_CY_IDN.csv"]
-        for p in paths:
-            if os.path.exists(p):
-                try:
-                    return pd.read_csv(p, low_memory=False)
-                except Exception as e:
-                    st.error(f"Gagal membaca file DSP: {e}")
-                    return None
-        return None
+    with st.expander("📂 Panduan Setup File DSP", expanded=False):
+        st.markdown("""
+        Modul ini membutuhkan file **`DSP_CY_IDN.csv`** di root folder repository GitHub.
+
+        **Cara mendapatkan file:**
+        - Unduh dataset dari situs resmi: [Digital Society Project](https://www.digitalsocietyproject.net/)
+        - Filter baris dengan `country_text_id == 'IDN'` lalu simpan sebagai `DSP_CY_IDN.csv`
+        - Atau gunakan skrip berikut:
+        ```python
+        import pandas as pd
+        df = pd.read_csv("DSP_full_dataset.csv", low_memory=False)
+        df[df["country_text_id"] == "IDN"].to_csv("DSP_CY_IDN.csv", index=False)
+        ```
+        """)
 
     df_dsp = load_dsp()
 
@@ -359,149 +325,145 @@ with tab_dsp:
         )
     elif df_dsp.empty:
         st.error("File DSP ditemukan namun tidak berisi data.")
+    elif "year" not in df_dsp.columns:
+        st.error("Kolom `year` tidak ditemukan di file DSP.")
+    elif "country_text_id" in df_dsp.columns and (set(df_dsp["country_text_id"].dropna().unique()) - {"IDN"}):
+        st.error(
+            "File DSP memuat baris negara selain Indonesia (`country_text_id` bukan `IDN`). "
+            "Data ditolak. Filter file sesuai panduan setup di atas."
+        )
     else:
-        DSP_MASTER = {
-            "Penyebaran Informasi Palsu oleh Pemerintah (v2smgovdom)": {
-                "base": "v2smgovdom",
-                "desc": "Seberapa sering agen pemerintah menyebarkan informasi palsu/menyesatkan di media sosial.",
-                "deriv": ["v2smgovdom_codelow", "v2smgovdom_codehigh", "v2smgovdom_sd", "v2smgovdom_mean"]
-            },
-            "Penyebaran Informasi Palsu oleh Partai Politik (v2smpardom)": {
-                "base": "v2smpardom",
-                "desc": "Frekuensi partai politik menyebarkan informasi menyesatkan untuk memengaruhi populasi.",
-                "deriv": ["v2smpardom_codelow", "v2smpardom_codehigh", "v2smpardom_sd", "v2smpardom_mean"]
-            },
-            "Kapasitas Filter / Sensor Internet Pemerintah (v2smgovfilcap)": {
-                "base": "v2smgovfilcap",
-                "desc": "Kapasitas teknis pemerintah dalam menyensor informasi internet melalui pemblokiran situs.",
-                "deriv": ["v2smgovfilcap_codelow", "v2smgovfilcap_codehigh", "v2smgovfilcap_sd", "v2smgovfilcap_mean"]
-            },
-            "Pemadaman Akses Internet oleh Pemerintah (v2smgovshut)": {
-                "base": "v2smgovshut",
-                "desc": "Frekuensi pemerintah mematikan akses domestik ke internet dalam praktiknya.",
-                "deriv": ["v2smgovshut_codelow", "v2smgovshut_codehigh", "v2smgovshut_sd", "v2smgovshut_mean"]
-            },
-            "Perlindungan Hukum Privasi Pengguna (v2smprivex)": {
-                "base": "v2smprivex",
-                "desc": "Keberadaan kerangka hukum formal untuk melindungi privasi pengguna internet dan data pribadi.",
-                "deriv": ["v2smprivex_codelow", "v2smprivex_codehigh", "v2smprivex_sd", "v2smprivex_mean"]
-            },
-            "Perlindungan Hukum Defamation & Ujaran Kebencian (v2smlawpr)": {
-                "base": "v2smlawpr",
-                "desc": "Sejauh mana kerangka hukum melindungi konten pencemaran nama baik atau ujaran kebencian daring.",
-                "deriv": ["v2smlawpr_codelow", "v2smlawpr_codehigh", "v2smlawpr_sd", "v2smlawpr_mean"]
-            }
-        }
+        numerik = [
+            c for c in df_dsp.columns
+            if c not in DSP_KOLOM_IDENTITAS and pd.api.types.is_numeric_dtype(df_dsp[c])
+        ]
+        # variabel utama = kolom yang punya variabel pendamping (_codelow, _sd) di file
+        utama = [c for c in numerik if f"{c}_codelow" in df_dsp.columns or f"{c}_sd" in df_dsp.columns]
 
-        # Filter hanya indikator yang benar-benar ada di file
-        valid_dsp = {k: v for k, v in DSP_MASTER.items() if v["base"] in df_dsp.columns}
+        opsi_mode = ["⭐ Variabel utama (punya variabel pendamping)", "🔍 Semua kolom numerik di file"]
+        mode_dsp = st.radio("Pilih daftar variabel:", opsi_mode, horizontal=True, key="mode_dsp") if utama else opsi_mode[1]
+        daftar = utama if mode_dsp == opsi_mode[0] else numerik
 
-        if not valid_dsp:
-            st.warning(
-                "Tidak ada variabel DSP yang dikenali di file CSV. "
-                "Pastikan file menggunakan format standar DSP."
-            )
+        cari = st.text_input(
+            "🔍 Cari variabel (kode):", placeholder="Contoh: v2smgovdom, filcap, shut, privex", key="q_dsp"
+        ).strip().lower()
+        if cari:
+            daftar = [c for c in daftar if cari in c.lower()]
+
+        if not daftar:
+            st.warning("Tidak ada variabel yang cocok di file DSP. Ubah kata kunci atau daftar variabel.")
         else:
-            sel_dsp = st.selectbox(
-                "Pilih Indikator DSP:",
-                list(valid_dsp.keys()),
-                key="sel_dsp"
-            )
-            meta_dsp = valid_dsp[sel_dsp]
-            var_code = meta_dsp["base"]
-            available_deriv = [c for c in meta_dsp["deriv"] if c in df_dsp.columns]
+            var_code = st.selectbox(f"Pilih dari {len(daftar)} variabel tersedia:", daftar, key="sel_dsp")
+            pendamping = [
+                c for c in numerik
+                if c != var_code and c.startswith(var_code + "_")
+            ]
 
-            with st.expander("📖 Definisi & Metadata DSP", expanded=False):
+            with st.expander("📖 Metadata Variabel DSP", expanded=False):
                 st.markdown(f"**Kode Variabel:** `{var_code}`")
-                st.markdown(f"**Definisi:** {meta_dsp['desc']}")
-                if available_deriv:
-                    st.markdown(f"**Variabel Turunan Tersedia:** `{', '.join(available_deriv)}`")
+                st.markdown(
+                    "**Definisi:** file data tidak memuat deskripsi variabel; "
+                    "definisi resmi tersedia di codebook DSP."
+                )
+                if pendamping:
+                    st.markdown(f"**Variabel pendamping di file:** `{', '.join(pendamping)}`")
                 st.markdown("🔗 [Digital Society Project](https://www.digitalsocietyproject.net/)")
 
-            if "year" not in df_dsp.columns:
-                st.error("Kolom `year` tidak ditemukan di file DSP.")
+            kolom_pakai = ["year", var_code] + pendamping
+            df_plot = df_dsp[kolom_pakai].copy()
+            df_plot["year"] = pd.to_numeric(df_plot["year"], errors="coerce")
+            df_plot = df_plot.dropna(subset=["year"]).sort_values("year")
+            df_plot["year"] = df_plot["year"].astype(int)
+
+            tahun_min, tahun_max = int(df_plot["year"].min()), int(df_plot["year"].max())
+            col_f1, col_f2 = st.columns(2)
+            with col_f1:
+                thn_mulai = st.number_input("Dari Tahun:", min_value=tahun_min, max_value=tahun_max,
+                                            value=tahun_min, step=1, key=f"dsp_y1_{var_code}")
+            with col_f2:
+                thn_akhir = st.number_input("Sampai Tahun:", min_value=tahun_min, max_value=tahun_max,
+                                            value=tahun_max, step=1, key=f"dsp_y2_{var_code}")
+
+            if thn_mulai > thn_akhir:
+                st.warning("Tahun awal tidak boleh lebih besar dari tahun akhir.")
             else:
-                cols_to_use = ["year", var_code] + available_deriv
-                df_plot_dsp = (
-                    df_dsp[cols_to_use]
-                    .dropna(subset=["year", var_code])
-                    .sort_values("year")
+                df_view = df_plot[(df_plot["year"] >= thn_mulai) & (df_plot["year"] <= thn_akhir)].copy()
+                n_kosong = int(df_view[var_code].isna().sum())
+                st.success(f"Memuat **{len(df_view)}** observasi dari file DSP.")
+                if n_kosong:
+                    st.warning(
+                        f"{n_kosong} tahun tidak punya nilai pada variabel ini. Barisnya tetap tampil di tabel "
+                        "dan unduhan, tetapi tidak digambar di grafik."
+                    )
+                st.divider()
+
+                c1, c2 = st.columns(2)
+                c1.download_button(
+                    "📥 Unduh CSV", df_view.to_csv(index=False).encode("utf-8"),
+                    f"DSP_{var_code}_Indonesia.csv", "text/csv", key="dl_dsp_csv", on_click="ignore"
+                )
+                buf_dsp = io.BytesIO()
+                with pd.ExcelWriter(buf_dsp, engine="openpyxl") as w:
+                    df_view.to_excel(w, index=False, sheet_name="DSP Data")
+                c2.download_button(
+                    "📊 Unduh Excel (.xlsx)", buf_dsp.getvalue(),
+                    f"DSP_{var_code}_Indonesia.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="dl_dsp_xl", on_click="ignore"
                 )
 
-                if df_plot_dsp.empty:
-                    st.warning("Data untuk indikator ini tidak tersedia.")
-                else:
-                    tahun_min = int(df_plot_dsp["year"].min())
-                    tahun_max = int(df_plot_dsp["year"].max())
+                # Grafik utama: pita rentang (codelow-codehigh) bila ada, lalu garis variabel
+                g = df_view[df_view[var_code].notna()]
+                fig_dsp = go.Figure()
+                low, high = f"{var_code}_codelow", f"{var_code}_codehigh"
+                if low in df_view.columns and high in df_view.columns:
+                    gb = df_view[df_view[low].notna() & df_view[high].notna()]
+                    if not gb.empty:
+                        fig_dsp.add_trace(go.Scatter(
+                            x=gb["year"], y=gb[high], mode="lines", line=dict(width=0),
+                            showlegend=False, hoverinfo="skip"
+                        ))
+                        fig_dsp.add_trace(go.Scatter(
+                            x=gb["year"], y=gb[low], mode="lines", line=dict(width=0),
+                            fill="tonexty", fillcolor="rgba(214, 39, 40, 0.15)",
+                            name="Rentang ketidakpastian (codelow-codehigh)", hoverinfo="skip"
+                        ))
+                fig_dsp.add_trace(go.Scatter(
+                    x=g["year"], y=g[var_code], mode="lines+markers", name=var_code,
+                    line=dict(width=2.5, color="#d62728"), marker=dict(size=7),
+                    hovertemplate="Tahun %{x}<br>Skor: %{y}<extra></extra>"
+                ))
+                fig_dsp.update_layout(
+                    xaxis=dict(title="Tahun", tickmode="linear"),
+                    yaxis=dict(title=var_code),
+                    hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
+                )
+                st.plotly_chart(fig_dsp, use_container_width=True)
 
-                    col_f1, col_f2 = st.columns(2)
-                    with col_f1:
-                        thn_mulai = st.number_input("Dari Tahun:", min_value=tahun_min, max_value=tahun_max, value=tahun_min, step=1, key="dsp_y1")
-                    with col_f2:
-                        thn_akhir = st.number_input("Sampai Tahun:", min_value=tahun_min, max_value=tahun_max, value=tahun_max, step=1, key="dsp_y2")
-
-                    df_plot_dsp = df_plot_dsp[
-                        (df_plot_dsp["year"] >= thn_mulai) & (df_plot_dsp["year"] <= thn_akhir)
-                    ]
-
-                    st.success(f"Memuat **{len(df_plot_dsp)}** observasi dari file DSP.")
-                    st.divider()
-
-                    c1, c2 = st.columns(2)
-                    c1.download_button(
-                        "📥 Unduh CSV",
-                        df_plot_dsp.to_csv(index=False).encode("utf-8"),
-                        f"DSP_{var_code}_Indonesia.csv", "text/csv", key="dl_dsp_csv"
-                    )
-                    buf_dsp = io.BytesIO()
-                    with pd.ExcelWriter(buf_dsp, engine="openpyxl") as w:
-                        df_plot_dsp.to_excel(w, index=False, sheet_name="DSP Data")
-                    c2.download_button(
-                        "📊 Unduh Excel (.xlsx)", buf_dsp.getvalue(),
-                        f"DSP_{var_code}_Indonesia.xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        key="dl_dsp_xl"
-                    )
-
-                    # Chart utama
-                    fig_dsp = go.Figure()
-                    fig_dsp.add_trace(go.Scatter(
-                        x=df_plot_dsp["year"], y=df_plot_dsp[var_code],
-                        mode="lines+markers", name=var_code,
-                        line=dict(width=2.5, color="#d62728"), marker=dict(size=7),
-                        hovertemplate="Tahun %{x}<br>Skor: %{y:.4f}<extra></extra>"
-                    ))
-                    fig_dsp.update_layout(
-                        xaxis=dict(title="Tahun", tickmode="linear"),
-                        yaxis=dict(title="Skor Estimasi"),
-                        hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
-                    )
-                    st.plotly_chart(fig_dsp, use_container_width=True)
-
-                    # Chart variabel turunan (interval kepercayaan)
-                    if available_deriv:
-                        with st.expander("📈 Analisis Interval Kepercayaan & Variabel Turunan"):
-                            fig_deriv = go.Figure()
-                            colors = ["#d62728", "#ff7f0e", "#2ca02c", "#9467bd"]
-                            all_cols = [var_code] + available_deriv
-                            for i, col in enumerate(all_cols):
-                                if col in df_plot_dsp.columns:
-                                    fig_deriv.add_trace(go.Scatter(
-                                        x=df_plot_dsp["year"], y=df_plot_dsp[col],
-                                        mode="lines+markers", name=col,
-                                        line=dict(width=2 if i == 0 else 1.5,
-                                                  color=colors[i % len(colors)],
-                                                  dash="solid" if i == 0 else "dot"),
-                                        marker=dict(size=5),
-                                        hovertemplate=f"{col}: %{{y:.4f}}<extra></extra>"
-                                    ))
-                            fig_deriv.update_layout(
-                                xaxis=dict(title="Tahun", tickmode="linear"),
-                                yaxis=dict(title="Nilai"),
-                                hovermode="x unified",
+                # Variabel pendamping lain digambar sendiri-sendiri, tidak digabung ke sumbu skor
+                lain = [c for c in pendamping if c not in (low, high)]
+                if lain:
+                    with st.expander("📈 Variabel pendamping (masing-masing dengan skala sendiri)"):
+                        for c in lain:
+                            gc = df_view[df_view[c].notna()]
+                            if gc.empty:
+                                continue
+                            fig_c = go.Figure()
+                            fig_c.add_trace(go.Scatter(
+                                x=gc["year"], y=gc[c], mode="lines+markers", name=c,
+                                line=dict(width=2), marker=dict(size=5),
+                                hovertemplate="Tahun %{x}<br>Nilai: %{y}<extra></extra>"
+                            ))
+                            fig_c.update_layout(
+                                xaxis=dict(title="Tahun", tickmode="linear"), yaxis=dict(title=c),
                                 margin=dict(l=20, r=20, t=30, b=20)
                             )
-                            st.plotly_chart(fig_deriv, use_container_width=True)
+                            st.plotly_chart(fig_c, use_container_width=True)
 
-                    with st.expander("📋 Tabel Data Lengkap"):
-                        st.dataframe(df_plot_dsp.sort_values("year", ascending=False), use_container_width=True)
+                with st.expander("📋 Tabel Data Lengkap"):
+                    tabel = df_view.sort_values("year", ascending=False)
+                    tampil = tabel.copy()
+                    for kol in tampil.columns:
+                        if kol != "year":
+                            tampil[kol] = tampil[kol].map(lambda v: "" if pd.isna(v) else repr(float(v)))
+                    st.dataframe(tampil, use_container_width=True, hide_index=True)
