@@ -103,6 +103,7 @@ TOPIC_PRESETS = {
     "💼 Fiskal & Utang": "tax revenue debt",
     "🏙️ Urbanisasi & Populasi": "urban population",
     "🔬 Teknologi & Inovasi": "technology research",
+    "💻 Digital & ICT": "internet mobile broadband telecom telephone",
     # ILO — Ketenagakerjaan
     "👷 Pengangguran (ILO)": "unemployment",
     "💼 Angkatan Kerja (ILO)": "labor force participation",
