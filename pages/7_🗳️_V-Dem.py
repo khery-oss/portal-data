@@ -6,6 +6,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from style_helper import pita, warna
+
 st.set_page_config(page_title="V-Dem Explorer - IndoEcon", layout="wide")
 
 st.title("🗳️ V-Dem (Varieties of Democracy) - Institusi & Demokrasi")
@@ -374,13 +376,13 @@ if low in df_view.columns and high in df_view.columns:
         ))
         fig.add_trace(go.Scatter(
             x=gb["Tahun"], y=gb[low], mode="lines", line=dict(width=0),
-            fill="tonexty", fillcolor="rgba(139, 0, 0, 0.15)",
+            fill="tonexty", fillcolor=pita(warna(2)),
             name="Rentang ketidakpastian (codelow-codehigh)", hoverinfo="skip",
         ))
 fig.add_trace(go.Scatter(
     x=g["Tahun"], y=g[selected_indicator],
     mode="lines+markers", name=f"Indonesia ({selected_indicator})",
-    line=dict(width=2.8, color="#8B0000"), marker=dict(size=6),
+    line=dict(width=2.8, color=warna(2)), marker=dict(size=6),
     hovertemplate="Tahun %{x}<br>Skor: %{y:,}<extra></extra>",
 ))
 fig.update_layout(
