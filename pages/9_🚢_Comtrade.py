@@ -418,7 +418,7 @@ if hasil:
     c1, c2 = st.columns(2)
     c1.download_button(
         "📥 Unduh CSV", df.to_csv(index=False).encode("utf-8"),
-        "Comtrade_Indonesia.csv", "text/csv", key="dl_ct_csv",
+        "Comtrade_Indonesia.csv", "text/csv", key="dl_ct_csv", on_click="ignore",
     )
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
@@ -426,6 +426,7 @@ if hasil:
     c2.download_button(
         "📊 Unduh Excel (.xlsx)", buf.getvalue(), "Comtrade_Indonesia.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_ct_xl",
+        on_click="ignore",
     )
 
     fig = go.Figure()
@@ -437,7 +438,7 @@ if hasil:
             line=dict(width=2.5, dash="solid" if arah == "Ekspor" else "dash"),
             marker=dict(size=6),
             customdata=g["Klasifikasi"],
-            hovertemplate=f"{nama}<br>Tahun %{{x}}<br>Nilai: %{{y:,.0f}} USD<br>Klasifikasi: %{{customdata}}<extra></extra>",
+            hovertemplate=f"{nama}<br>Tahun %{{x}}<br>Nilai: %{{y:,}} USD<br>Klasifikasi: %{{customdata}}<extra></extra>",
         ))
     if hasil["long_run"] and df["Tahun"].min() <= SITC_AKHIR < df["Tahun"].max():
         fig.add_vline(
@@ -474,8 +475,7 @@ if hasil:
                 "Situs UN Comtrade Plus dapat meminta pembuatan akun gratis untuk melihat tabel. "
                 "Situs membulatkan tampilan angka, sedangkan modul menampilkan nilai penuh dari API."
             )
-            for kode in sorted(df["Kode"].unique()):
-                            nama_df = df.drop_duplicates("Kode").set_index("Kode")["Komoditas"]
+            nama_df = df.drop_duplicates("Kode").set_index("Kode")["Komoditas"]
             for kode in sorted(df["Kode"].unique()):
                 st.markdown(f"- [{kode}]({url_comtrade(kode)}) {nama_df.get(kode, '')}")
     
