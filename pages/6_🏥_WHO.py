@@ -250,11 +250,6 @@ if hasil:
         # --- Pilihan dimensi: tanpa rata-rata, default ke kode total bila ada ---
         mask = pd.Series(True, index=df.index)
         dim_tetap = []
-        if dim_cols:
-            st.markdown(
-                "**Disagregasi (dimensi) pada indikator ini.** Default memakai kode total bila ada; "
-                "bila tidak ada kode total, semua nilai dipilih. Tidak ada nilai yang dirata-ratakan."
-            )
         kolom_w = st.columns(max(1, min(4, len(dim_cols)))) if dim_cols else []
         i = 0
         for c in dim_cols:
