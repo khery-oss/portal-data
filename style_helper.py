@@ -78,13 +78,20 @@ def _register_plotly_theme() -> None:
 def apply_custom_theme() -> None:
     """Menerapkan Geist/Geist Mono, tata letak editorial bersih, template Plotly, dan adaptasi Light/Dark."""
     _register_plotly_theme()
-    # Font dimuat lewat <link>, bukan @import di dalam <style>, karena sebagian peramban
-    # mengabaikan @import yang tidak berada di awal berkas CSS.
+    # Font dimuat lewat <link> pada panggilan markdown TERPISAH. Tag <link> memulai blok HTML
+    # yang berakhir di baris kosong pertama, sehingga bila digabung dengan blok <style> sisa CSS
+    # akan terbaca sebagai teks biasa dan tampil di halaman.
     st.markdown(
         """
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+        """,
+        unsafe_allow_html=True,
+    )
+    # Blok CSS harus dimulai tepat dengan <style> agar dikenali sebagai blok HTML utuh.
+    st.markdown(
+        """
         <style>
         /* 1. Ruang Kontainer Utama Rapat & Aman dari Header Atas Streamlit */
         .block-container {
