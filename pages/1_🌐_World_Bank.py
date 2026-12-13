@@ -120,15 +120,19 @@ id_list = [s["id"] for s in sumber_list]
 indeks_awal = id_list.index("2") if "2" in id_list else 0
 peta_sumber = {s["id"]: s["name"] for s in sumber_list}
 
-st.subheader("1. Pilih Database World Bank")
-st.caption(
-    f"{len(sumber_list)} database tersedia di API World Bank, termasuk World Development Indicators, "
-    "tata kelola, gender, pendidikan, kesehatan, kemiskinan, dan utang. Daftar ini ditarik langsung dari API."
-)
-source_id = st.selectbox(
-    "Database:", id_list, index=indeks_awal,
-    format_func=lambda i: f"{peta_sumber[i]} (id {i})",
-)
+# Database tidak wajib dipilih: World Development Indicators dipakai secara bawaan,
+# dan pemilihnya disembunyikan di dalam kotak lipat agar pencarian jadi langkah pertama.
+with st.expander("🗂️ Ganti database World Bank (opsional)", expanded=False):
+    st.caption(
+        f"{len(sumber_list)} database tersedia di API World Bank, termasuk World Development Indicators, "
+        "tata kelola, gender, pendidikan, kesehatan, kemiskinan, dan utang. "
+        "Daftar ini ditarik langsung dari API. Biarkan apa adanya bila tidak yakin."
+    )
+    source_id = st.selectbox(
+        "Database:", id_list, index=indeks_awal,
+        format_func=lambda i: f"{peta_sumber[i]} (id {i})",
+        key="db_wb",
+    )
 nama_sumber = peta_sumber[source_id]
 
 try:
@@ -147,7 +151,7 @@ if not all_indicators:
 # =============================================================================
 # 2. PENCARIAN BEBAS
 # =============================================================================
-st.subheader("2. Pencarian Indikator")
+st.subheader(f"1. Pencarian Indikator · {nama_sumber}")
 
 # Topik cepat: setiap topik berisi beberapa kata kunci, dicocokkan dengan logika "salah satu kata".
 TOPIK = {
@@ -243,7 +247,7 @@ if not results:
 st.success(f"Ditemukan **{len(results)}** indikator di {nama_sumber} untuk {teks_filter}.")
 
 # =============================================================================
-# 3. PILIH INDIKATOR
+# 2. PILIH INDIKATOR
 # =============================================================================
 selected_ind = st.selectbox(
     "Pilih Indikator:",
