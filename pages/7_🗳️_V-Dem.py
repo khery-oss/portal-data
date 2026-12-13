@@ -1,5 +1,6 @@
 import io
 import os
+import re
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -79,6 +80,16 @@ def load_codebook():
     return None
 
 
+def nama_dari_deskripsi(teks: str) -> str:
+    """Mengambil nama indikator dari awal deskripsi codebook, apa adanya.
+    Pola V-Dem: '<jenis estimasi> - <Nama indeks> (D). <penjelasan>' atau '<Nama>: <penjelasan>'.
+    Hanya untuk label dropdown; deskripsi lengkap tetap ditampilkan utuh di metadata."""
+    sisi = re.split(r"\s+-\s+", teks, maxsplit=1)
+    inti = sisi[1] if len(sisi) > 1 else sisi[0]
+    inti = re.split(r"\.\s|:\s", inti, maxsplit=1)[0].strip().rstrip(".")
+    return inti[:110] if inti else ""
+
+
 def pilih_kolom(kolom, utama, kata_kunci):
     """Memilih kolom codebook: cocok persis dulu, baru cocok sebagian.
     Kolom yang memuat 'country' selalu dilewati agar `country_name` tidak tersambar."""
@@ -148,9 +159,14 @@ if df_codebook is not None:
                 nilai = str(row[col_desc]).strip()
                 if nilai and nilai.lower() != "nan":
                     desc_cb.setdefault(kode.lower(), nilai)
+                    if kode.lower() not in nama_cb:
+                        singkat = nama_dari_deskripsi(nilai)
+                        if singkat:
+                            nama_cb[kode.lower()] = singkat
         catatan_cb = (
             f"Codebook terbaca ({len(df_codebook)} baris). Kolom kode: `{col_var}`"
-            + (f", kolom nama: `{col_nama}`" if col_nama and col_nama != col_var else ", tanpa kolom nama")
+            + (f", kolom nama: `{col_nama}`" if col_nama and col_nama != col_var
+               else ", tanpa kolom nama (label diambil dari awal deskripsi)")
             + (f", kolom deskripsi: `{col_desc}`" if col_desc and col_desc != col_var else ", tanpa kolom deskripsi")
             + f". Entri terbaca: {len(nama_cb)} nama, {len(desc_cb)} deskripsi."
         )
