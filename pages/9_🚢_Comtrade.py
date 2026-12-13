@@ -480,4 +480,9 @@ if hasil:
                 st.markdown(f"- [{kode}]({url_comtrade(kode)}) {nama_df.get(kode, '')}")
     
     with st.expander("📋 Tabel Data Lengkap"):
-        st.dataframe(df.sort_values(["Tahun", "Kode", "Arah"], ascending=[False, True, True]), use_container_width=True)
+        tabel = df.sort_values(["Tahun", "Kode", "Arah"], ascending=[False, True, True])
+        tampil = tabel.copy()
+        for kol in ("Nilai (USD)", "Berat Bersih (kg)"):
+            if kol in tampil.columns:
+                tampil[kol] = tampil[kol].map(lambda v: "" if pd.isna(v) else repr(float(v)))
+        st.dataframe(tampil, use_container_width=True, hide_index=True)
