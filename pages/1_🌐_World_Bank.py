@@ -51,15 +51,43 @@ def get_dengan_retry(url: str) -> requests.Response:
 # 1. LOAD KATALOG INDIKATOR — 100% LIVE DARI WDI API
 # =============================================================================
 @st.cache_data(ttl=86400, show_spinner=False)
-def load_all_indicators():
-    """Katalog WDI live. Gagal = exception (tidak ikut di-cache), bukan daftar kosong."""
-    base = "https://api.worldbank.org/v2/indicator?source=2&format=json&per_page=3000"
-    res = get_dengan_retry(base)
+def load_sources():
+    """Daftar database World Bank live dari endpoint sources.
+    Gagal = exception (tidak ikut di-cache), bukan daftar kosong."""
+    res = get_dengan_retry("https://api.worldbank.org/v2/sources?format=json&per_page=500")
     if res.status_code != 200:
         raise RuntimeError(f"HTTP {res.status_code} dari server World Bank.")
     data = res.json()
     if not isinstance(data, list) or len(data) < 2 or not data[1]:
-        raise RuntimeError("Respons katalog kosong atau bentuknya tidak dikenali.")
+        raise RuntimeError("Respons daftar database kosong atau bentuknya tidak dikenali.")
+    hasil = []
+    for item in data[1]:
+        sid, nama = item.get("id"), item.get("name")
+        if not sid or not nama:
+            continue
+        # Database tanpa data tidak perlu ditawarkan; bila field ini tidak ada, database tetap ikut.
+        if str(item.get("dataavailability", "Y")).strip().upper() in ("N", "FALSE"):
+            continue
+        hasil.append({"id": str(sid), "name": str(nama).strip()})
+    if not hasil:
+        raise RuntimeError("Tidak ada database yang tersedia pada respons API.")
+    return sorted(hasil, key=lambda x: x["name"].lower())
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_all_indicators(source_id: str):
+    """Katalog indikator live untuk satu database World Bank.
+    Gagal = exception (tidak ikut di-cache), bukan daftar kosong."""
+    base = f"https://api.worldbank.org/v2/indicator?source={source_id}&format=json&per_page=3000"
+    res = get_dengan_retry(base)
+    if res.status_code != 200:
+        raise RuntimeError(f"HTTP {res.status_code} dari server World Bank.")
+    data = res.json()
+    if not isinstance(data, list) or len(data) < 2 or not isinstance(data[0], dict):
+        raise RuntimeError("Bentuk respons katalog tidak dikenali.")
+    if not data[1]:
+        # Database tanpa indikator bukan galat; ditangani sebagai daftar kosong.
+        return []
     items = list(data[1])
     for halaman in range(2, int(data[0].get("pages", 1)) + 1):
         rp = get_dengan_retry(f"{base}&page={halaman}")
@@ -80,16 +108,45 @@ def load_all_indicators():
     return indicators
 
 try:
-    with st.spinner("Menghubungkan ke katalog World Development Indicators..."):
-        all_indicators = load_all_indicators()
+    with st.spinner("Menghubungkan ke daftar database World Bank..."):
+        sumber_list = load_sources()
 except Exception as e:
-    st.error(f"Gagal memuat katalog indikator: {e}")
+    st.error(f"Gagal memuat daftar database World Bank: {e}")
+    st.stop()
+
+# World Development Indicators (id 2) dipakai sebagai pilihan awal bila tersedia.
+id_list = [s["id"] for s in sumber_list]
+indeks_awal = id_list.index("2") if "2" in id_list else 0
+peta_sumber = {s["id"]: s["name"] for s in sumber_list}
+
+st.subheader("1. Pilih Database World Bank")
+st.caption(
+    f"{len(sumber_list)} database tersedia di API World Bank, termasuk World Development Indicators, "
+    "tata kelola, gender, pendidikan, kesehatan, kemiskinan, dan utang. Daftar ini ditarik langsung dari API."
+)
+source_id = st.selectbox(
+    "Database:", id_list, index=indeks_awal,
+    format_func=lambda i: f"{peta_sumber[i]} (id {i})",
+)
+nama_sumber = peta_sumber[source_id]
+
+try:
+    with st.spinner(f"Menghubungkan ke katalog {nama_sumber}..."):
+        all_indicators = load_all_indicators(source_id)
+except Exception as e:
+    st.error(f"Gagal memuat katalog indikator {nama_sumber}: {e}")
+    st.stop()
+
+if not all_indicators:
+    st.warning(
+        f"Database **{nama_sumber}** tidak mengembalikan satu pun indikator. Pilih database lain."
+    )
     st.stop()
 
 # =============================================================================
 # 2. PENCARIAN BEBAS
 # =============================================================================
-st.subheader("1. Pencarian Indikator")
+st.subheader("2. Pencarian Indikator")
 
 # Keyword preset per topik
 TOPIC_PRESETS = {
@@ -150,10 +207,13 @@ results = [
 results = sorted(results, key=lambda x: (len(x["name"]), x["name"]))
 
 if not results:
-    st.warning(f"Tidak ditemukan indikator untuk kata kunci **'{query}'**. Coba kata kunci lain.")
+    st.warning(
+        f"Tidak ditemukan indikator di **{nama_sumber}** untuk kata kunci **'{query}'**. "
+        "Coba kata kunci lain atau pilih database lain."
+    )
     st.stop()
 
-st.success(f"Ditemukan **{len(results)}** indikator untuk kata kunci **'{query}'**.")
+st.success(f"Ditemukan **{len(results)}** indikator di {nama_sumber} untuk kata kunci **'{query}'**.")
 
 # =============================================================================
 # 3. PILIH INDIKATOR
@@ -168,16 +228,20 @@ kode_indikator = selected_ind["id"]
 link_resmi = f"https://data.worldbank.org/indicator/{kode_indikator}?locations=ID"
 
 with st.expander("ℹ️ Definisi & Metodologi Resmi", expanded=False):
+    st.markdown(f"**Database:** {nama_sumber} (id {source_id})")
     st.markdown(f"**Kode Indikator:** `{kode_indikator}`")
     st.markdown(f"**Organisasi Sumber:** {selected_ind['sourceOrg']}")
     note = selected_ind.get("sourceNote", "")
     st.markdown(f"**Definisi:** {note if note else 'Tidak ada deskripsi rinci.'}")
     st.markdown(f"🔗 [Lihat di World Bank]({link_resmi})")
 
-def tarik_data_idn(kode: str):
-    """Semua halaman data Indonesia untuk satu indikator. Mengembalikan (meta, items).
+def tarik_data_idn(kode: str, source_id: str = "2"):
+    """Semua halaman data Indonesia untuk satu indikator pada satu database.
     Error API, jumlah baris tidak lengkap, atau baris negara lain ditolak dengan exception."""
-    url = f"https://api.worldbank.org/v2/country/IDN/indicator/{kode}?format=json&per_page=1000"
+    url = (
+        f"https://api.worldbank.org/v2/country/IDN/indicator/{kode}"
+        f"?format=json&per_page=1000&source={source_id}"
+    )
     r = get_dengan_retry(url)
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code} dari server World Bank.")
@@ -216,7 +280,7 @@ st.subheader("2. Penarikan Data Indonesia")
 if st.button("📊 Ambil Data Indonesia", type="primary"):
     with st.spinner(f"Mengunduh data untuk '{selected_ind['name']}'..."):
         try:
-            meta_resp, items_api = tarik_data_idn(kode_indikator)
+            meta_resp, items_api = tarik_data_idn(kode_indikator, source_id)
             records = []
 
             for item in items_api:
@@ -248,6 +312,7 @@ if st.button("📊 Ambil Data Indonesia", type="primary"):
             )
             df["Indikator"] = selected_ind["name"]
             df["Kode Indikator"] = kode_indikator
+            df["Database"] = f"{nama_sumber} (id {source_id})"
             df["Organisasi Sumber"] = selected_ind["sourceOrg"]
             if meta_resp.get("lastupdated"):
                 df["Pembaruan WDI"] = meta_resp["lastupdated"]
