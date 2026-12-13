@@ -62,22 +62,31 @@ KODE_UTAMA = [
 # =============================================================================
 # 1. MEMUAT DATASET V-DEM & CODEBOOK
 # =============================================================================
-@st.cache_data(show_spinner=False)
-def load_vdem_data():
-    for p in ("vdem_data_IDN.csv", "data/vdem_data_IDN.csv"):
+def sidik_berkas(kandidat):
+    """Mengembalikan (path, ukuran, waktu ubah) untuk berkas pertama yang ada.
+    Dipakai sebagai kunci cache, sehingga mengganti berkas CSV langsung terbaca
+    tanpa perlu me-reboot aplikasi."""
+    for p in kandidat:
         if os.path.exists(p):
-            return pd.read_csv(p, low_memory=False)
+            info = os.stat(p)
+            return (p, info.st_size, int(info.st_mtime))
     return None
 
 
 @st.cache_data(show_spinner=False)
-def load_codebook():
-    for p in ("vdem_codebook.csv", "data/vdem_codebook.csv"):
-        if os.path.exists(p):
-            df_cb = pd.read_csv(p)
-            df_cb.columns = df_cb.columns.str.strip().str.lower()
-            return df_cb
-    return None
+def load_vdem_data(sidik):
+    if sidik is None:
+        return None
+    return pd.read_csv(sidik[0], low_memory=False)
+
+
+@st.cache_data(show_spinner=False)
+def load_codebook(sidik):
+    if sidik is None:
+        return None
+    df_cb = pd.read_csv(sidik[0])
+    df_cb.columns = df_cb.columns.str.strip().str.lower()
+    return df_cb
 
 
 def nama_dari_deskripsi(teks: str) -> str:
@@ -105,8 +114,8 @@ def pilih_kolom(kolom, utama, kata_kunci):
 
 try:
     with st.spinner("Memuat basis data V-Dem..."):
-        df_idn = load_vdem_data()
-        df_codebook = load_codebook()
+        df_idn = load_vdem_data(sidik_berkas(("vdem_data_IDN.csv", "data/vdem_data_IDN.csv")))
+        df_codebook = load_codebook(sidik_berkas(("vdem_codebook.csv", "data/vdem_codebook.csv")))
 except Exception as e:
     st.error(f"Gagal membaca file V-Dem: {e}")
     st.stop()
