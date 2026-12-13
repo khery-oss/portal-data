@@ -126,17 +126,22 @@ def tarik_data_idn(kode: str):
 # =============================================================================
 # DATA DSP (CSV lokal)
 # =============================================================================
-@st.cache_data(show_spinner=False)
-def load_dsp():
-    paths = ["DSP_CY_IDN.csv", "data/DSP_CY_IDN.csv"]
-    for p in paths:
+def sidik_berkas(kandidat):
+    """Mengembalikan (path, ukuran, waktu ubah) untuk berkas pertama yang ada.
+    Dipakai sebagai kunci cache, sehingga mengganti berkas CSV langsung terbaca
+    tanpa perlu me-reboot aplikasi."""
+    for p in kandidat:
         if os.path.exists(p):
-            try:
-                return pd.read_csv(p, low_memory=False)
-            except Exception as e:
-                st.error(f"Gagal membaca file DSP: {e}")
-                return None
+            info = os.stat(p)
+            return (p, info.st_size, int(info.st_mtime))
     return None
+
+
+@st.cache_data(show_spinner=False)
+def load_dsp(sidik):
+    if sidik is None:
+        return None
+    return pd.read_csv(sidik[0], low_memory=False)
 
 
 # kolom identitas yang bukan variabel data
@@ -318,7 +323,11 @@ with tab_dsp:
         ```
         """)
 
-    df_dsp = load_dsp()
+    try:
+        df_dsp = load_dsp(sidik_berkas(("DSP_CY_IDN.csv", "data/DSP_CY_IDN.csv")))
+    except Exception as e:
+        df_dsp = None
+        st.error(f"Gagal membaca file DSP: {e}")
 
     if df_dsp is None:
         st.info(
