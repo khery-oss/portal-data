@@ -7,6 +7,8 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from style_helper import pita, warna
+
 st.set_page_config(
     page_title="Digital Society & Economy - IE IndoEcon Explorer",
     page_icon="💻",
@@ -271,7 +273,7 @@ with tab_findex:
                     fig.add_trace(go.Scatter(
                         x=df_fin["Tahun"], y=df_fin["Nilai"],
                         mode="lines+markers", name="Indonesia (Findex)",
-                        line=dict(width=2.5, color="#2ca02c"), marker=dict(size=7),
+                        line=dict(width=2.5, color=warna(0)), marker=dict(size=7),
                         hovertemplate="Tahun %{x}<br>Nilai: %{y:,}<extra></extra>"
                     ))
                     fig.update_layout(
@@ -425,12 +427,12 @@ with tab_dsp:
                         ))
                         fig_dsp.add_trace(go.Scatter(
                             x=gb["year"], y=gb[low], mode="lines", line=dict(width=0),
-                            fill="tonexty", fillcolor="rgba(214, 39, 40, 0.15)",
+                            fill="tonexty", fillcolor=pita(warna(3)),
                             name="Rentang ketidakpastian (codelow-codehigh)", hoverinfo="skip"
                         ))
                 fig_dsp.add_trace(go.Scatter(
                     x=g["year"], y=g[var_code], mode="lines+markers", name=var_code,
-                    line=dict(width=2.5, color="#d62728"), marker=dict(size=7),
+                    line=dict(width=2.5, color=warna(3)), marker=dict(size=7),
                     hovertemplate="Tahun %{x}<br>Skor: %{y}<extra></extra>"
                 ))
                 fig_dsp.update_layout(
