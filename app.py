@@ -273,10 +273,10 @@ PAGES = {
 
 pg = st.navigation(
     [
-    st.Page(beranda, title="Beranda", icon=":material/home:", default=True),
-    *PAGES.values(),
-    st.Page("pages/99_tes.py", title="Tes (sementara)", icon=":material/science:"),
+        st.Page(beranda, title="Beranda", icon=":material/home:", default=True),
+        *PAGES.values(),
     ]
 )
+
 
 pg.run()
