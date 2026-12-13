@@ -1,4 +1,5 @@
 import io
+import re
 import time
 
 import pandas as pd
@@ -148,72 +149,98 @@ if not all_indicators:
 # =============================================================================
 st.subheader("2. Pencarian Indikator")
 
-# Keyword preset per topik
-TOPIC_PRESETS = {
-    "— Pilih Topik Cepat (opsional) —": "",
-    # Makroekonomi
-    "💰 GDP & Pertumbuhan Ekonomi": "gdp growth",
-    "📉 Inflasi & Harga": "inflation",
-    "🏦 Keuangan & Perbankan": "credit bank interest",
-    "💸 Perdagangan & Ekspor": "export import trade",
-    "📊 Kemiskinan & Ketimpangan": "poverty gini",
-    "💼 Fiskal & Utang": "tax revenue debt",
-    "🏙️ Urbanisasi & Populasi": "urban population",
-    "🔬 Teknologi & Inovasi": "technology research",
-    "💻 Digital & ICT": "internet mobile broadband telecom telephone",
-    # ILO — Ketenagakerjaan
-    "👷 Pengangguran (ILO)": "unemployment",
-    "💼 Angkatan Kerja (ILO)": "labor force participation",
-    "🏭 Penyerapan Kerja (ILO)": "employment",
-    "⚠️ Pekerja Rentan (ILO)": "vulnerable employment",
-    "📦 Sektor Kerja (ILO)": "employment agriculture industry services",
-    # UNESCO — Pendidikan
-    "📚 Partisipasi Sekolah (UNESCO)": "school enrollment",
-    "✏️ Literasi & Melek Huruf (UNESCO)": "literacy",
-    "👩‍🏫 Rasio Murid-Guru (UNESCO)": "pupil teacher",
-    "💰 Anggaran Pendidikan (UNESCO)": "education expenditure",
-    "🎓 Kelulusan & Putus Sekolah (UNESCO)": "completion dropout",
-    # Kesehatan & Lingkungan
-    "🏥 Kesehatan": "mortality health",
-    "⚡ Energi": "energy electricity",
-    "🌿 Iklim & Lingkungan": "co2 emission forest",
-    "👩 Gender": "female gender women",
+# Topik cepat: setiap topik berisi beberapa kata kunci, dicocokkan dengan logika "salah satu kata".
+TOPIK = {
+    "💰 Ekonomi & Pertumbuhan": ["gdp", "growth", "gni", "value added"],
+    "📉 Inflasi & Harga": ["inflation", "price", "deflator", "cpi"],
+    "🏦 Keuangan & Perbankan": ["credit", "bank", "interest", "financial", "monetary"],
+    "💸 Perdagangan": ["export", "import", "trade", "tariff", "balance of payments"],
+    "💼 Fiskal & Utang": ["tax", "revenue", "debt", "expense", "fiscal", "deficit"],
+    "📊 Kemiskinan & Ketimpangan": ["poverty", "gini", "income share", "inequality"],
+    "👷 Ketenagakerjaan": ["employment", "unemployment", "labor", "labour", "wage"],
+    "📚 Pendidikan": ["school", "education", "literacy", "pupil", "enrolment", "enrollment"],
+    "🏥 Kesehatan": ["mortality", "health", "hospital", "disease", "immunization", "nutrition"],
+    "👩 Gender": ["female", "women", "gender", "maternal"],
+    "🏙️ Populasi & Urbanisasi": ["population", "urban", "rural", "migration"],
+    "⚡ Energi": ["energy", "electricity", "fuel", "renewable"],
+    "🌿 Iklim & Lingkungan": ["co2", "emission", "forest", "water", "climate"],
+    "💻 Digital & ICT": ["internet", "mobile", "broadband", "telecom", "telephone"],
+    "🏛️ Tata Kelola & Institusi": ["governance", "corruption", "rule of law", "regulatory", "accountability"],
+    "🔬 Teknologi & Inovasi": ["research", "patent", "technology", "innovation"],
 }
 
-col_preset, col_search = st.columns([1, 2])
-
-with col_preset:
-    preset = st.selectbox("⚡ Topik Cepat:", list(TOPIC_PRESETS.keys()))
-
-with col_search:
+col_topik, col_cari = st.columns([1, 2])
+with col_topik:
+    # Kunci widget mengikuti database, sehingga topik kembali kosong saat database diganti.
+    topik = st.selectbox(
+        "⚡ Topik Cepat (opsional):",
+        ["— Semua topik —"] + list(TOPIK.keys()),
+        key=f"topik_{source_id}",
+    )
+with col_cari:
     query = st.text_input(
-        "🔍 Atau ketik kata kunci (bisa diedit):",
-        value=TOPIC_PRESETS[preset],
-        placeholder="Contoh: gdp · inflation · poverty · unemployment · export · debt · co2 · forest",
+        "🔍 Kata kunci (opsional):",
+        placeholder="Contoh: gdp per capita · rule of law · female labor · co2 emissions",
+        key="q_wb",
     ).strip()
 
-if not query:
-    st.info("Ketik kata kunci untuk mulai mencari indikator. Contoh: **gdp**, **inflation**, **poverty**, **unemployment**, **export**, **debt**.")
+longgar = st.checkbox(
+    "Cocokkan salah satu kata saja (pencarian longgar)",
+    value=False,
+    help="Secara bawaan semua kata harus ada pada nama atau kode indikator.",
+    key="longgar_wb",
+)
+
+kata_topik = TOPIK.get(topik, [])
+tokens = query.lower().split()
+
+if not kata_topik and not tokens:
+    st.info(
+        "Pilih topik cepat atau ketik kata kunci untuk mulai mencari. "
+        "Contoh: **gdp per capita**, **rule of law**, **female labor**, **co2 emissions**."
+    )
     st.stop()
 
-query_tokens = query.lower().split()
-results = [
-    ind for ind in all_indicators
-    if any(
-        token in ind["name"].lower() or token in ind["id"].lower()
-        for token in query_tokens
-    )
-]
-results = sorted(results, key=lambda x: (len(x["name"]), x["name"]))
+
+def cocok(ind) -> bool:
+    teks = f"{ind['name']} {ind['id']}".lower()
+    if kata_topik and not any(k in teks for k in kata_topik):
+        return False
+    if not tokens:
+        return True
+    return any(t in teks for t in tokens) if longgar else all(t in teks for t in tokens)
+
+
+def urutan(ind):
+    """Nama yang diawali kata kunci muncul lebih dulu, lalu yang memuatnya di awal kata."""
+    nama = ind["name"].lower()
+    acuan = tokens[0] if tokens else (kata_topik[0] if kata_topik else "")
+    if acuan and nama.startswith(acuan):
+        peringkat = 0
+    elif acuan and re.search(r"\b" + re.escape(acuan), nama):
+        peringkat = 1
+    else:
+        peringkat = 2
+    return (peringkat, len(ind["name"]), nama)
+
+
+results = sorted([ind for ind in all_indicators if cocok(ind)], key=urutan)
+
+keterangan = []
+if topik != "— Semua topik —":
+    keterangan.append(f"topik **{topik}**")
+if tokens:
+    keterangan.append(("salah satu kata" if longgar else "semua kata") + f" dari **'{query}'**")
+teks_filter = " dan ".join(keterangan)
 
 if not results:
     st.warning(
-        f"Tidak ditemukan indikator di **{nama_sumber}** untuk kata kunci **'{query}'**. "
-        "Coba kata kunci lain atau pilih database lain."
+        f"Tidak ditemukan indikator di **{nama_sumber}** untuk {teks_filter}. "
+        "Coba kata kunci lain, aktifkan pencarian longgar, atau pilih database lain."
     )
     st.stop()
 
-st.success(f"Ditemukan **{len(results)}** indikator di {nama_sumber} untuk kata kunci **'{query}'**.")
+st.success(f"Ditemukan **{len(results)}** indikator di {nama_sumber} untuk {teks_filter}.")
 
 # =============================================================================
 # 3. PILIH INDIKATOR
@@ -221,7 +248,7 @@ st.success(f"Ditemukan **{len(results)}** indikator di {nama_sumber} untuk kata 
 selected_ind = st.selectbox(
     "Pilih Indikator:",
     options=results,
-    format_func=lambda item: item["name"]
+    format_func=lambda item: f"{item['name']} — {item['id']}",
 )
 
 kode_indikator = selected_ind["id"]
