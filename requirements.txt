@@ -1,5 +1,5 @@
-streamlit
-requests
-pandas
-openpyxl
-plotly
+streamlit>=1.45
+pandas>=2.2
+plotly>=5.22
+requests>=2.32
+openpyxl>=3.1
