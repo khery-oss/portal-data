@@ -1,5 +1,6 @@
 import io
-import re
+import os
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -8,36 +9,96 @@ st.set_page_config(page_title="V-Dem Explorer - IndoEcon", layout="wide")
 
 st.title("🗳️ V-Dem (Varieties of Democracy) - Institusi & Demokrasi")
 st.markdown(
-    "Eksplorasi mendalam indeks kualitas demokrasi, tata kelola pemerintahan, korupsi, dan institusi politik Indonesia "
-    "berbasis basis data resmi **V-Dem Institute** yang disinkronkan langsung dengan *Codebook* penjelas."
+    "Eksplorasi indeks kualitas demokrasi, tata kelola pemerintahan, korupsi, dan institusi politik Indonesia "
+    "berbasis basis data resmi **V-Dem Institute**, disinkronkan dengan *Codebook* penjelas. "
+    "Angka ditampilkan apa adanya dari file resmi, tanpa pembulatan dan tanpa pembatasan tahun."
 )
+
+# =============================================================================
+# PANDUAN SETUP FILE
+# =============================================================================
+with st.expander("📂 Panduan Setup File V-Dem (klik jika file belum tersedia)", expanded=False):
+    st.markdown("""
+    Modul ini membutuhkan **2 file CSV** yang diunggah ke root folder repository GitHub:
+
+    **1. `vdem_data_IDN.csv`** — Dataset V-Dem khusus Indonesia
+    - Unduh dataset lengkap dari: [V-Dem Institute](https://www.v-dem.net/data/the-v-dem-dataset/)
+    - Filter hanya baris `country_text_id == 'IDN'` lalu simpan sebagai `vdem_data_IDN.csv`
+    - Atau gunakan skrip Python berikut:
+    ```python
+    import pandas as pd
+    df = pd.read_csv("V-Dem-CY-Full+Others-v14.csv", low_memory=False)
+    df[df["country_text_id"] == "IDN"].to_csv("vdem_data_IDN.csv", index=False)
+    ```
+
+    **2. `vdem_codebook.csv`** — Codebook penjelas variabel V-Dem
+    - Unduh dari: [V-Dem Codebook](https://www.v-dem.net/data/reference-documents/)
+    - Konversi ke CSV dan simpan sebagai `vdem_codebook.csv`
+    - Kolom minimal yang dibutuhkan: kolom kode variabel (misalnya `tag`) dan kolom deskripsi
+      (misalnya `description` atau `definition`). Kolom nama resmi variabel (misalnya `name`) dipakai
+      sebagai label indikator bila tersedia.
+    """)
+
+# Kolom identitas yang bukan variabel data
+EXCLUDE_COLS = {
+    "country_name", "country_text_id", "country_id", "year", "historical_date",
+    "project", "historical", "histname", "codingstart", "codingend", "COWcode",
+    "codingstart_contemp", "codingend_contemp", "codingstart_hist", "codingend_hist",
+    "gapstart1", "gapstart2", "gapstart3", "gapend1", "gapend2", "gapend3", "gap_index",
+    "lpname", "slpname", "tlpname", "v2elregnam", "v2ellocnam", "v2juhcname",
+    "v2lgnameup", "v2lgnamelo",
+}
+
+# Daftar cepat: KODE saja. Label diambil dari codebook, tidak ditulis tangan di sini.
+KODE_UTAMA = [
+    "v2x_polyarchy", "v2x_libdem", "v2x_partipdem", "v2x_delibdem", "v2x_egaldem",
+    "v2x_pubcorr", "v2x_execorr", "v2x_corr",
+    "v2x_freexp", "v2x_freexp_altinf", "v2x_frassoc_thick",
+    "v2x_rule", "v2x_veracc", "v2x_horacc", "v2x_civlib",
+]
+
 
 # =============================================================================
 # 1. MEMUAT DATASET V-DEM & CODEBOOK
 # =============================================================================
 @st.cache_data(show_spinner=False)
 def load_vdem_data():
-    try:
-        df = pd.read_csv("vdem_data_IDN.csv", low_memory=False)
-        return df
-    except FileNotFoundError:
-        return None
-    except Exception as e:
-        st.error(f"Gagal membaca `vdem_data_IDN.csv`: {e}")
-        return None
+    for p in ("vdem_data_IDN.csv", "data/vdem_data_IDN.csv"):
+        if os.path.exists(p):
+            return pd.read_csv(p, low_memory=False)
+    return None
+
 
 @st.cache_data(show_spinner=False)
 def load_codebook():
-    try:
-        df_cb = pd.read_csv("vdem_codebook.csv")
-        df_cb.columns = df_cb.columns.str.strip().str.lower()
-        return df_cb
-    except Exception:
-        return None
+    for p in ("vdem_codebook.csv", "data/vdem_codebook.csv"):
+        if os.path.exists(p):
+            df_cb = pd.read_csv(p)
+            df_cb.columns = df_cb.columns.str.strip().str.lower()
+            return df_cb
+    return None
 
-with st.spinner("Memuat basis data V-Dem..."):
-    df_idn = load_vdem_data()
-    df_codebook = load_codebook()
+
+def pilih_kolom(kolom, utama, kata_kunci):
+    """Memilih kolom codebook: cocok persis dulu, baru cocok sebagian.
+    Kolom yang memuat 'country' selalu dilewati agar `country_name` tidak tersambar."""
+    kandidat = [c for c in kolom if "country" not in c]
+    for nama in utama:
+        if nama in kandidat:
+            return nama
+    for c in kandidat:
+        if any(kw in c for kw in kata_kunci):
+            return c
+    return None
+
+
+try:
+    with st.spinner("Memuat basis data V-Dem..."):
+        df_idn = load_vdem_data()
+        df_codebook = load_codebook()
+except Exception as e:
+    st.error(f"Gagal membaca file V-Dem: {e}")
+    st.stop()
 
 if df_idn is None:
     st.error(
@@ -50,138 +111,149 @@ if df_idn.empty:
     st.error("File `vdem_data_IDN.csv` ditemukan namun tidak berisi data.")
     st.stop()
 
-# =============================================================================
-# BUAT KAMUS CODEBOOK — LEBIH ROBUST
-# Coba beberapa kemungkinan nama kolom yang umum di berbagai versi codebook V-Dem
-# =============================================================================
-codebook_dict = {}
-if df_codebook is not None:
-    # Kandidat nama kolom variabel
-    var_candidates = ["tag", "variable", "var_name", "name", "code"]
-    col_var = next(
-        (c for c in df_codebook.columns if any(kw in c for kw in var_candidates)),
-        next((c for c in df_codebook.columns if "var" in c), None)
-    )
-    # Kandidat nama kolom deskripsi
-    desc_candidates = ["description", "definition", "label", "question_text"]
-    col_desc = next(
-        (c for c in df_codebook.columns if any(kw in c for kw in desc_candidates)),
-        next((c for c in df_codebook.columns if "desc" in c or "def" in c), None)
-    )
+if "year" not in df_idn.columns:
+    st.error("Kolom `year` tidak ditemukan di file CSV. Pastikan format file V-Dem standar.")
+    st.stop()
 
-    if col_var and col_desc:
+if "country_text_id" in df_idn.columns:
+    negara_lain = sorted(set(df_idn["country_text_id"].dropna().astype(str)) - {"IDN"})
+    if negara_lain:
+        st.error(
+            "File V-Dem memuat baris negara selain Indonesia pada kolom `country_text_id`: "
+            f"{', '.join(negara_lain[:10])}{' dan lainnya' if len(negara_lain) > 10 else ''}. "
+            "Data ditolak. Filter file sesuai panduan setup di atas."
+        )
+        st.stop()
+
+# =============================================================================
+# KAMUS CODEBOOK (nama resmi & deskripsi)
+# =============================================================================
+nama_cb, desc_cb = {}, {}
+catatan_cb = ""
+if df_codebook is not None:
+    col_var = pilih_kolom(df_codebook.columns, ["tag", "vartag", "var_name", "varname", "variable", "code"], ["var", "tag"])
+    col_desc = pilih_kolom(df_codebook.columns, ["description", "definition", "short_definition", "question", "question_text"], ["desc", "defin"])
+    col_nama = pilih_kolom(df_codebook.columns, ["name", "variable_name", "indicator", "title", "label"], [])
+    if col_var:
         for _, row in df_codebook.iterrows():
-            key = str(row[col_var]).strip()
-            val = str(row[col_desc]).strip()
-            if key and val and key != "nan":
-                codebook_dict[key] = val
-                codebook_dict[key.lower()] = val  # simpan versi lowercase juga
+            kode = str(row[col_var]).strip()
+            if not kode or kode.lower() == "nan":
+                continue
+            if col_nama and col_nama != col_var:
+                nilai = str(row[col_nama]).strip()
+                if nilai and nilai.lower() != "nan":
+                    nama_cb.setdefault(kode.lower(), nilai)
+            if col_desc and col_desc != col_var:
+                nilai = str(row[col_desc]).strip()
+                if nilai and nilai.lower() != "nan":
+                    desc_cb.setdefault(kode.lower(), nilai)
+        catatan_cb = (
+            f"Codebook terbaca. Kolom kode: `{col_var}`"
+            + (f", kolom nama: `{col_nama}`" if col_nama and col_nama != col_var else "")
+            + (f", kolom deskripsi: `{col_desc}`" if col_desc and col_desc != col_var else "")
+            + "."
+        )
+    else:
+        catatan_cb = "File codebook terbaca, tetapi kolom kode variabel tidak dikenali."
+else:
+    catatan_cb = "File `vdem_codebook.csv` tidak ditemukan; indikator ditampilkan dengan kodenya saja."
+
+
+def label_kode(kode: str) -> str:
+    nama = nama_cb.get(kode.lower())
+    return f"{kode} — {nama}" if nama else kode
+
 
 # =============================================================================
 # 2. PEMILIHAN INDIKATOR
 # =============================================================================
 st.subheader("1. Pemilihan Indikator V-Dem")
+st.caption(catatan_cb)
 
-CURATED_VDEM = {
-    "Indeks Demokrasi Liberal (Liberal Democracy Index)": "v2x_libdem",
-    "Indeks Demokrasi Elektoral (Electoral Democracy Index)": "v2x_polyarchy",
-    "Indeks Demokrasi Partisipatif (Participatory Democracy Index)": "v2x_partipdem",
-    "Indeks Demokrasi Deliberatif (Deliberative Democracy Index)": "v2x_delibdem",
-    "Indeks Demokrasi Egaliter (Egalitarian Democracy Index)": "v2x_egaldem",
-    "Indeks Korupsi Publik (Public Sector Corruption Index)": "v2excrptps",
-    "Indeks Korupsi Eksekutif (Executive Corruption Index)": "v2exorrpt",
-    "Indeks Kebebasan Pers & Ekspresi (Freedom of Expression)": "v2x_freexp",
-    "Indeks Kebebasan Berorganisasi (Freedom of Association)": "v2x_frassoc_thick",
-    "Indeks Supremasi Hukum (Rule of Law Index)": "v2x_rule",
-    "Indeks Akuntabilitas Vertikal (Vertical Accountability)": "v2x_veracc",
-}
-
-exclude_cols = {
-    "country_name", "country_text_id", "country_id", "year", "historical_date",
-    "project", "historical", "histname", "codingstart", "codingend", "COWcode",
-    "codingstart_contemp", "codingend_contemp", "codingstart_hist", "codingend_hist",
-    "gapstart1", "gapstart2", "gapstart3", "gapend1", "gapend2", "gapend3", "gap_index",
-    "lpname", "slpname", "tlpname", "v2elregnam", "v2ellocnam", "v2juhcname",
-    "v2lgnameup", "v2lgnamelo"
-}
+numerik = [
+    c for c in df_idn.columns
+    if c not in EXCLUDE_COLS and pd.api.types.is_numeric_dtype(df_idn[c])
+]
+if not numerik:
+    st.error("Tidak ada kolom numerik yang bisa dianalisis di file V-Dem.")
+    st.stop()
 
 mode_pilihan = st.radio(
     "Pilih Metode Pencarian Indikator:",
-    ["⭐ Indikator Utama (Kurasi Cepat)", "🔍 Eksplorasi Penuh (Semua Variabel Database)"],
-    horizontal=True
+    ["⭐ Indikator Utama (Daftar Cepat)", "🔍 Eksplorasi Penuh (Semua Variabel Database)"],
+    horizontal=True,
 )
 
-if mode_pilihan == "⭐ Indikator Utama (Kurasi Cepat)":
-    # Hanya tampilkan indikator yang benar-benar ada di file
-    valid_curated = {k: v for k, v in CURATED_VDEM.items() if v in df_idn.columns}
-    if not valid_curated:
+if mode_pilihan.startswith("⭐"):
+    tersedia = [k for k in KODE_UTAMA if k in df_idn.columns]
+    hilang = [k for k in KODE_UTAMA if k not in df_idn.columns]
+    if not tersedia:
         st.warning(
-            "Indikator kurasi tidak ditemukan di file CSV. "
-            "Pastikan file menggunakan format V-Dem standar, atau gunakan mode Eksplorasi Penuh."
+            "Tidak satu pun indikator daftar cepat ada di file CSV. "
+            "Pastikan file memakai format V-Dem standar, atau gunakan mode Eksplorasi Penuh."
         )
         st.stop()
-    selected_name = st.selectbox("Pilih Indikator Utama V-Dem:", list(valid_curated.keys()))
-    selected_indicator = valid_curated[selected_name]
-
+    tanpa_nama = [k for k in tersedia if k.lower() not in nama_cb]
+    if hilang:
+        st.info("Kode daftar cepat yang tidak ada di file ini: " + ", ".join(f"`{k}`" for k in hilang))
+    if tanpa_nama and df_codebook is not None:
+        st.warning(
+            "Kode berikut tidak ditemukan di codebook, sehingga namanya tidak dapat dipastikan: "
+            + ", ".join(f"`{k}`" for k in tanpa_nama)
+        )
+    selected_indicator = st.selectbox(
+        "Pilih Indikator Utama V-Dem:", tersedia, format_func=label_kode, key="sel_utama"
+    )
 else:
-    available_indicators = [
-        c for c in df_idn.columns
-        if c not in exclude_cols and pd.api.types.is_numeric_dtype(df_idn[c])
-    ]
-
     search_term = st.text_input(
-        "🔍 Cari variabel (kode V-Dem atau kata kunci dari codebook):",
+        "🔍 Cari variabel (kode V-Dem, nama, atau kata kunci dari codebook):",
         placeholder="Contoh: libdem, corruption, freedom, suffrage, civil, rule",
-        value=""
-    ).strip()
+        value="",
+        key="q_vdem",
+    ).strip().lower()
 
     if search_term:
-        filtered_indicators = [
-            ind for ind in available_indicators
-            if search_term.lower() in ind.lower()
-            or search_term.lower() in codebook_dict.get(ind, "").lower()
-            or search_term.lower() in codebook_dict.get(ind.lower(), "").lower()
+        filtered = [
+            c for c in numerik
+            if search_term in c.lower()
+            or search_term in nama_cb.get(c.lower(), "").lower()
+            or search_term in desc_cb.get(c.lower(), "").lower()
         ]
     else:
-        filtered_indicators = available_indicators
+        filtered = numerik
 
-    if not filtered_indicators:
+    if not filtered:
         st.warning("Tidak ditemukan indikator yang cocok. Coba kata kunci lain.")
         st.stop()
 
     selected_indicator = st.selectbox(
-        f"Pilih dari {len(filtered_indicators)} indikator tersedia:",
-        filtered_indicators
+        f"Pilih dari {len(filtered)} indikator tersedia:", filtered, format_func=label_kode, key="sel_penuh"
     )
 
 # =============================================================================
-# AMBIL DESKRIPSI DARI CODEBOOK
+# METADATA DARI CODEBOOK (teks apa adanya)
 # =============================================================================
-def format_math_text(text: str) -> str:
-    superscript_map = {
-        "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
-        "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
-        ".": "∙", "-": "⁻"
-    }
-    formatted = re.sub(
-        r'\^([0-9.\-]+)',
-        lambda m: "".join(superscript_map.get(c, c) for c in m.group(1)),
-        text
-    )
-    formatted = formatted.replace(" * ", " × ")
-    return formatted
-
-indicator_description = (
-    codebook_dict.get(selected_indicator)
-    or codebook_dict.get(selected_indicator.lower())
-    or "Definisi rinci untuk variabel ini dapat merujuk langsung pada dokumen resmi Codebook V-Dem Institute."
-)
-cleaned_description = format_math_text(indicator_description)
+pendamping = [
+    c for c in numerik
+    if c != selected_indicator and c.startswith(selected_indicator + "_")
+]
 
 with st.expander("📖 Penjelasan & Metadata dari Codebook V-Dem", expanded=True):
-    st.markdown(f"**Nama Variabel (Kode):** `{selected_indicator}`")
+    st.markdown(f"**Kode Variabel:** `{selected_indicator}`")
+    nama_resmi = nama_cb.get(selected_indicator.lower())
+    if nama_resmi:
+        st.markdown(f"**Nama Resmi (Codebook):** {nama_resmi}")
+    deskripsi = desc_cb.get(selected_indicator.lower())
     st.markdown("**Definisi / Deskripsi dari Codebook:**")
-    st.info(cleaned_description)
+    if deskripsi:
+        st.text(deskripsi)
+    else:
+        st.info(
+            "Deskripsi variabel ini tidak ada di file codebook. "
+            "Definisi resmi dapat dirujuk langsung pada dokumen Codebook V-Dem Institute."
+        )
+    if pendamping:
+        st.markdown(f"**Variabel pendamping di file:** `{', '.join(pendamping)}`")
     st.markdown("🔗 **Sumber Dokumen:** [V-Dem Codebook & Methodology](https://www.v-dem.net/data/reference-documents/)")
 
 # =============================================================================
@@ -190,76 +262,126 @@ with st.expander("📖 Penjelasan & Metadata dari Codebook V-Dem", expanded=True
 st.subheader("2. Visualisasi Runtun Waktu Historis Indonesia")
 st.caption("Menampilkan seluruh riwayat tahun yang tercatat di dalam dataset V-Dem untuk Indonesia.")
 
-if "year" not in df_idn.columns:
-    st.error("Kolom `year` tidak ditemukan di file CSV. Pastikan format file V-Dem standar.")
-    st.stop()
-
-df_plot = (
-    df_idn[["year", selected_indicator]]
-    .dropna()
-    .sort_values(by="year", ascending=True)
-    .rename(columns={"year": "Tahun", selected_indicator: "Nilai Skor"})
-)
+kolom_pakai = ["year", selected_indicator] + pendamping
+df_plot = df_idn[kolom_pakai].copy()
+df_plot["year"] = pd.to_numeric(df_plot["year"], errors="coerce")
+df_plot = df_plot.dropna(subset=["year"]).sort_values("year")
+df_plot["year"] = df_plot["year"].astype(int)
+df_plot = df_plot.rename(columns={"year": "Tahun"})
 
 if df_plot.empty:
-    st.warning("Data untuk indikator ini tidak tersedia dalam file.")
+    st.warning("Tidak ada baris bertahun di file untuk indikator ini.")
     st.stop()
 
-st.success(f"Berhasil memuat **{len(df_plot)}** observasi historis untuk Indonesia!")
-st.divider()
-
-# Filter rentang tahun
-tahun_min = int(df_plot["Tahun"].min())
-tahun_max = int(df_plot["Tahun"].max())
-
+tahun_min, tahun_max = int(df_plot["Tahun"].min()), int(df_plot["Tahun"].max())
 col_f1, col_f2 = st.columns(2)
 with col_f1:
-    tahun_mulai = st.number_input("Dari Tahun:", min_value=tahun_min, max_value=tahun_max, value=tahun_min, step=1)
+    tahun_mulai = st.number_input(
+        "Dari Tahun:", min_value=tahun_min, max_value=tahun_max, value=tahun_min, step=1,
+        key=f"vdem_y1_{selected_indicator}",
+    )
 with col_f2:
-    tahun_akhir = st.number_input("Sampai Tahun:", min_value=tahun_min, max_value=tahun_max, value=tahun_max, step=1)
+    tahun_akhir = st.number_input(
+        "Sampai Tahun:", min_value=tahun_min, max_value=tahun_max, value=tahun_max, step=1,
+        key=f"vdem_y2_{selected_indicator}",
+    )
 
 if tahun_mulai > tahun_akhir:
     st.warning("Tahun awal tidak boleh lebih besar dari tahun akhir.")
     st.stop()
 
-df_filtered = df_plot[(df_plot["Tahun"] >= tahun_mulai) & (df_plot["Tahun"] <= tahun_akhir)]
+df_view = df_plot[(df_plot["Tahun"] >= tahun_mulai) & (df_plot["Tahun"] <= tahun_akhir)].copy()
+n_kosong = int(df_view[selected_indicator].isna().sum())
+
+st.success(f"Berhasil memuat **{len(df_view)}** observasi historis untuk Indonesia!")
+if n_kosong:
+    st.warning(
+        f"{n_kosong} tahun tidak punya nilai pada variabel ini. Barisnya tetap tampil di tabel dan "
+        "unduhan, tetapi tidak digambar di grafik."
+    )
+if df_view["Tahun"].duplicated().any():
+    st.warning(
+        "Ada lebih dari satu baris untuk tahun yang sama di file. Semua baris ditampilkan apa adanya, "
+        "tanpa diratakan."
+    )
+st.divider()
 
 # Tombol Unduh
 c1, c2 = st.columns(2)
 c1.download_button(
     "📥 Unduh CSV",
-    df_filtered.to_csv(index=False).encode("utf-8"),
+    df_view.to_csv(index=False).encode("utf-8"),
     f"VDem_Indonesia_{selected_indicator}.csv",
-    "text/csv"
+    "text/csv",
+    key="dl_vdem_csv",
+    on_click="ignore",
 )
 buf = io.BytesIO()
 with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-    df_filtered.to_excel(writer, index=False, sheet_name="V-Dem Indonesia")
+    df_view.to_excel(writer, index=False, sheet_name="V-Dem Indonesia")
 c2.download_button(
     "📊 Unduh Excel (.xlsx)",
     buf.getvalue(),
     f"VDem_Indonesia_{selected_indicator}.xlsx",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    key="dl_vdem_xl",
+    on_click="ignore",
 )
 
-# Plotly Interaktif
+# Grafik utama: pita rentang (codelow-codehigh) bila ada, lalu garis skor
+low, high = f"{selected_indicator}_codelow", f"{selected_indicator}_codehigh"
+g = df_view[df_view[selected_indicator].notna()]
 fig = go.Figure()
+if low in df_view.columns and high in df_view.columns:
+    gb = df_view[df_view[low].notna() & df_view[high].notna()]
+    if not gb.empty:
+        fig.add_trace(go.Scatter(
+            x=gb["Tahun"], y=gb[high], mode="lines", line=dict(width=0),
+            showlegend=False, hoverinfo="skip",
+        ))
+        fig.add_trace(go.Scatter(
+            x=gb["Tahun"], y=gb[low], mode="lines", line=dict(width=0),
+            fill="tonexty", fillcolor="rgba(139, 0, 0, 0.15)",
+            name="Rentang ketidakpastian (codelow-codehigh)", hoverinfo="skip",
+        ))
 fig.add_trace(go.Scatter(
-    x=df_filtered["Tahun"],
-    y=df_filtered["Nilai Skor"],
-    mode="lines+markers",
-    name=f"Indonesia ({selected_indicator})",
-    line=dict(width=2.8, color="#8B0000"),
-    marker=dict(size=6),
-    hovertemplate="Tahun %{x}<br>Skor: %{y:,.4f}<extra></extra>"
+    x=g["Tahun"], y=g[selected_indicator],
+    mode="lines+markers", name=f"Indonesia ({selected_indicator})",
+    line=dict(width=2.8, color="#8B0000"), marker=dict(size=6),
+    hovertemplate="Tahun %{x}<br>Skor: %{y:,}<extra></extra>",
 ))
 fig.update_layout(
     xaxis=dict(title="Tahun", tickmode="linear"),
-    yaxis=dict(title="Nilai Skor Indikator"),
+    yaxis=dict(title=selected_indicator),
     hovermode="x unified",
-    margin=dict(l=20, r=20, t=30, b=20)
+    margin=dict(l=20, r=20, t=30, b=20),
 )
 st.plotly_chart(fig, use_container_width=True)
 
+# Variabel pendamping lain: masing-masing dengan skala sendiri
+lain = [c for c in pendamping if c not in (low, high)]
+if lain:
+    with st.expander("📈 Variabel pendamping (masing-masing dengan skala sendiri)"):
+        for c in lain:
+            gc = df_view[df_view[c].notna()]
+            if gc.empty:
+                continue
+            fig_c = go.Figure()
+            fig_c.add_trace(go.Scatter(
+                x=gc["Tahun"], y=gc[c], mode="lines+markers", name=c,
+                line=dict(width=2), marker=dict(size=5),
+                hovertemplate="Tahun %{x}<br>Nilai: %{y:,}<extra></extra>",
+            ))
+            fig_c.update_layout(
+                xaxis=dict(title="Tahun", tickmode="linear"), yaxis=dict(title=c),
+                margin=dict(l=20, r=20, t=30, b=20),
+            )
+            st.plotly_chart(fig_c, use_container_width=True)
+
 with st.expander("📋 Tabel Runtun Waktu Lengkap"):
-    st.dataframe(df_filtered.sort_values(by="Tahun", ascending=False), use_container_width=True)
+    tabel = df_view.sort_values("Tahun", ascending=False)
+    tampil = tabel.copy()
+    for kol in tampil.columns:
+        if kol != "Tahun":
+            tampil[kol] = tampil[kol].map(lambda v: "" if pd.isna(v) else repr(float(v)))
+    st.dataframe(tampil, use_container_width=True, hide_index=True)
