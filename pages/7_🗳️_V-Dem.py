@@ -135,6 +135,7 @@ if df_codebook is not None:
     col_desc = pilih_kolom(df_codebook.columns, ["description", "definition", "short_definition", "question", "question_text"], ["desc", "defin"])
     col_nama = pilih_kolom(df_codebook.columns, ["name", "variable_name", "indicator", "title", "label"], [])
     if col_var:
+        contoh_kode = [str(x).strip() for x in df_codebook[col_var].dropna().astype(str).head(5)]
         for _, row in df_codebook.iterrows():
             kode = str(row[col_var]).strip()
             if not kode or kode.lower() == "nan":
@@ -148,11 +149,17 @@ if df_codebook is not None:
                 if nilai and nilai.lower() != "nan":
                     desc_cb.setdefault(kode.lower(), nilai)
         catatan_cb = (
-            f"Codebook terbaca. Kolom kode: `{col_var}`"
-            + (f", kolom nama: `{col_nama}`" if col_nama and col_nama != col_var else "")
-            + (f", kolom deskripsi: `{col_desc}`" if col_desc and col_desc != col_var else "")
-            + "."
+            f"Codebook terbaca ({len(df_codebook)} baris). Kolom kode: `{col_var}`"
+            + (f", kolom nama: `{col_nama}`" if col_nama and col_nama != col_var else ", tanpa kolom nama")
+            + (f", kolom deskripsi: `{col_desc}`" if col_desc and col_desc != col_var else ", tanpa kolom deskripsi")
+            + f". Entri terbaca: {len(nama_cb)} nama, {len(desc_cb)} deskripsi."
         )
+        if not nama_cb and not desc_cb:
+            catatan_cb += (
+                " Tidak satu pun kode dari codebook terbaca, jadi kolom yang terpilih kemungkinan keliru. "
+                "Contoh isi kolom `" + str(col_var) + "`: "
+                + ", ".join(f"`{x}`" for x in contoh_kode) + "."
+            )
     else:
         catatan_cb = "File codebook terbaca, tetapi kolom kode variabel tidak dikenali."
 else:
@@ -193,13 +200,14 @@ if mode_pilihan.startswith("⭐"):
             "Pastikan file memakai format V-Dem standar, atau gunakan mode Eksplorasi Penuh."
         )
         st.stop()
-    tanpa_nama = [k for k in tersedia if k.lower() not in nama_cb]
+    dikenal_cb = set(nama_cb) | set(desc_cb)
+    tanpa_entri = [k for k in tersedia if k.lower() not in dikenal_cb]
     if hilang:
         st.info("Kode daftar cepat yang tidak ada di file ini: " + ", ".join(f"`{k}`" for k in hilang))
-    if tanpa_nama and df_codebook is not None:
+    if dikenal_cb and tanpa_entri:
         st.warning(
             "Kode berikut tidak ditemukan di codebook, sehingga namanya tidak dapat dipastikan: "
-            + ", ".join(f"`{k}`" for k in tanpa_nama)
+            + ", ".join(f"`{k}`" for k in tanpa_entri)
         )
     selected_indicator = st.selectbox(
         "Pilih Indikator Utama V-Dem:", tersedia, format_func=label_kode, key="sel_utama"
