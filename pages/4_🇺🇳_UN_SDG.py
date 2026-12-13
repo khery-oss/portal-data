@@ -245,7 +245,8 @@ def _ke_angka(v):
 
 
 def susun_dataframe(rows: list):
-    """Mengembalikan (df, kolom_dimensi). Nilai asli dipertahankan sebagai teks; tanpa pembulatan."""
+    """Mengembalikan (df, kolom_dimensi, indikator_redundan).
+    Nilai asli dipertahankan sebagai teks; tanpa pembulatan dan tanpa rata-rata."""
     dims_df = pd.DataFrame([r["dimensi"] for r in rows])
     dim_cols = list(dims_df.columns)
     df = pd.DataFrame({
@@ -261,7 +262,7 @@ def susun_dataframe(rows: list):
     df["Sumber"] = [r["sumber"] for r in rows]
     df["Goal"] = [r.get("goal") for r in rows]
     df["Target"] = [r.get("target") for r in rows]
-    df["Indikator"] = [r.get("indikator") for r in rows]    
+    df["Indikator SDG"] = [r.get("indikator") or "(tidak ada)" for r in rows]
     df["Catatan Kaki"] = [r["catatan"] for r in rows]
     df["Batas Bawah"] = [r["batas_bawah"] for r in rows]
     df["Batas Atas"] = [r["batas_atas"] for r in rows]
@@ -271,7 +272,18 @@ def susun_dataframe(rows: list):
     # Kolom yang seluruhnya kosong dari sumber tidak ditampilkan
     kosong = [c for c in ["Batas Bawah", "Batas Atas", "Periode Detail", "Periode Dasar", "Cakupan Waktu",
                           "Catatan Kaki", "Status Observasi"] if df[c].isna().all()]
-    return df.drop(columns=kosong), dim_cols
+    df = df.drop(columns=kosong)
+
+    # Satu seri bisa terdaftar di beberapa indikator SDG sekaligus. Bila baris-baris itu
+    # identik selain nomor Goal/Target/Indikator, indikator disebut redundan: nilainya sama,
+    # hanya penomoran SDG-nya yang berbeda.
+    kol_ind = "Indikator SDG"
+    indikator_redundan = False
+    if df[kol_ind].nunique() > 1:
+        tanpa_ind = df.drop(columns=["Goal", "Target", kol_ind])
+        indikator_redundan = bool(tanpa_ind.duplicated(keep=False).all())
+        dim_cols = dim_cols + [kol_ind]
+    return df, dim_cols, indikator_redundan
 
 
 # =============================================================================
@@ -409,15 +421,18 @@ if hasil_tarik:
     if not rows:
         st.warning("Seri ini tidak punya data Indonesia di basis data UN SDG.")
     else:
-        df, dim_cols = susun_dataframe(rows)
+        df, dim_cols, indikator_redundan = susun_dataframe(rows)
         st.success(f"Berhasil menarik **{len(df)}** observasi dari API UN SDG.")
 
         # --- Pilihan dimensi: tanpa rata-rata, default ke kode total bila ada ---
         mask = pd.Series(True, index=df.index)
         dim_tetap = []
-        if dim_cols:
-            st.markdown("**Disagregasi (dimensi) pada seri ini.** Default memakai kode total bila ada; "
-                        "bila tidak ada kode total, semua nilai dipilih. Tidak ada nilai yang dirata-ratakan.")
+        if indikator_redundan:
+            st.caption(
+                "Seri ini terdaftar di beberapa indikator SDG sekaligus dengan nilai yang sama persis, "
+                "sehingga secara bawaan hanya satu indikator yang ditampilkan. Semua baris tetap ada di "
+                "unduhan *semua dimensi*."
+            )
         kolom_w = st.columns(max(1, min(4, len(dim_cols)))) if dim_cols else []
         i = 0
         for c in dim_cols:
@@ -426,7 +441,12 @@ if hasil_tarik:
                 dim_tetap.append(f"{c} = {nilai[0]}")
                 continue
             total_ada = [k for k in KODE_TOTAL if k in nilai]
-            bawaan = [total_ada[0]] if total_ada else nilai
+            if c == "Indikator SDG" and indikator_redundan:
+                bawaan = [nilai[0]]
+            elif total_ada:
+                bawaan = [total_ada[0]]
+            else:
+                bawaan = nilai
             with kolom_w[i % len(kolom_w)]:
                 pilih = st.multiselect(c, nilai, default=bawaan, key=f"dim_{kode}_{c}")
             i += 1
@@ -450,7 +470,7 @@ if hasil_tarik:
             dup = df_view.duplicated(subset=["Tahun"] + dim_cols, keep=False)
             if dup.any():
                 st.warning(
-                    f"{int(dup.sum())} baris punya tahun dan kombinasi dimensi yang sama (kemungkinan sumber berbeda). "
+                    f"{int(dup.sum())} baris punya tahun dan kombinasi dimensi yang sama. "
                     "Semuanya tetap ditampilkan tanpa diratakan; di grafik dipisah menurut sumber."
                 )
 
