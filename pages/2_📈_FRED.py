@@ -6,6 +6,8 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from style_helper import warna
+
 st.set_page_config(page_title="FRED - Portal Data Indonesia", layout="wide")
 st.title("📈 Federal Reserve Economic Data (FRED) - Indonesia")
 st.markdown(
@@ -317,7 +319,7 @@ if st.button("📊 Ambil Data FRED", type="primary"):
                 y=df_fred["Nilai"],
                 mode="lines+markers",
                 name=judul_seri,
-                line=dict(width=2.5, color="#1f77b4"),
+                line=dict(width=2.5, color=warna(1)),
                 marker=dict(size=5),
                 hovertemplate=f"%{{x|%d %b %Y}}<br>Nilai: %{{y:,}} {satuan}<extra></extra>"
             ))
