@@ -10,6 +10,7 @@ import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(page_title="BPS Explorer - IndoEcon", layout="wide")
 
@@ -449,12 +450,32 @@ if hasil:
                                f"BPS_{hasil['var_id']}_semua_dimensi.csv", "text/csv",
                                key="dl_bps_csv_all", on_click="ignore")
 
-            tampilkan_sitasi(
+            sitasi_bps = dict(
                 penulis="Badan Pusat Statistik",
                 judul=hasil["judul"],
                 kode=str(hasil["var_id"]),
                 tahun_sumber=meta.get("last_update"),
                 url=url_bps(hasil["var_id"], hasil["judul"]),
+            )
+            tampilkan_sitasi(**sitasi_bps)
+            # Keranjang: periode turunan ikut ke label waktu bila lebih dari satu, seperti di grafik.
+            # Dimensi yang tersisa (wilayah dan variabel turunan) digabung jadi satu teks. Nilai tidak diubah.
+            banyak_periode = df_view["Periode"].nunique() > 1
+            dim_keranjang = [c for c in dim_cols if c != "Periode"]
+            tombol_tambah(
+                sumber="BPS", kode=str(hasil["var_id"]), indikator=hasil["judul"],
+                frekuensi=("Per periode turunan BPS" if banyak_periode
+                           else str(df_view["Periode"].iloc[0] or "-")),
+                data=pd.DataFrame({
+                    "Periode": (df_view["Tahun"] + " " + df_view["Periode"]) if banyak_periode else df_view["Tahun"],
+                    "Dimensi": (
+                        df_view[dim_keranjang].apply(
+                            lambda r: " · ".join(f"{c}={r[c]}" for c in dim_keranjang), axis=1)
+                        if dim_keranjang else "(tidak ada)"
+                    ),
+                    "Nilai": df_view["Nilai (angka)"],
+                }),
+                sitasi=sitasi_bps, key="tambah_bps",
             )
 
             # --- Grafik: satu garis per kombinasi dimensi; periode turunan menjadi bagian sumbu waktu ---
