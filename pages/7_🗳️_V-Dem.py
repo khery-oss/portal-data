@@ -9,6 +9,7 @@ import streamlit as st
 from style_helper import pita, warna
 from sitasi_helper import (VDEM_DOI, VDEM_PENULIS_APA, VDEM_PENULIS_BIBTEX,
                            VDEM_TAHUN, VDEM_VERSI, tampilkan_sitasi)
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(page_title="V-Dem Explorer - IndoEcon", layout="wide")
 
@@ -365,7 +366,7 @@ c2.download_button(
     on_click="ignore",
 )
 
-tampilkan_sitasi(
+sitasi_vdem = dict(
     penulis_apa=VDEM_PENULIS_APA,
     penulis_bibtex=VDEM_PENULIS_BIBTEX,
     judul="V-Dem [Country-Year/Country-Date] Dataset",
@@ -375,6 +376,18 @@ tampilkan_sitasi(
     doi=VDEM_DOI,
     url="https://www.v-dem.net/data/the-v-dem-dataset/",
     akses=False,
+)
+tampilkan_sitasi(**sitasi_vdem)
+tombol_tambah(
+    sumber="V-Dem", kode=selected_indicator,
+    indikator=nama_cb.get(selected_indicator.lower()) or selected_indicator,
+    frekuensi="Tahunan",
+    data=pd.DataFrame({
+        "Periode": df_view["Tahun"].astype(str),
+        "Dimensi": "(tidak ada)",
+        "Nilai": df_view[selected_indicator],
+    }),
+    sitasi=sitasi_vdem, key="tambah_vdem",
 )
 
 # Grafik utama: pita rentang (codelow-codehigh) bila ada, lalu garis skor
