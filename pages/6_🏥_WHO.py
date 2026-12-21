@@ -6,6 +6,8 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from sitasi_helper import tampilkan_sitasi
+
 st.set_page_config(page_title="WHO Explorer - IndoEcon", layout="wide")
 
 st.title("🏥 WHO (World Health Organization) - Modal Manusia & Kesehatan")
@@ -299,6 +301,14 @@ if hasil:
             c3.download_button("📥 Unduh CSV (semua dimensi)", df.to_csv(index=False).encode("utf-8"),
                                f"WHO_Indonesia_{kode}_semua_dimensi.csv", "text/csv",
                                key="dl_who_csv_all", on_click="ignore")
+
+            tampilkan_sitasi(
+                penulis="World Health Organization",
+                judul=nama,
+                kode=kode,
+                basis_data="Global Health Observatory",
+                url=f"{BASE}/{kode}",
+            )
 
             # --- Grafik: satu garis per kombinasi dimensi ---
             beda = [c for c in dim_cols if df_view[c].nunique() > 1]
