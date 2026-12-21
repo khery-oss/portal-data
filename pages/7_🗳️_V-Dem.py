@@ -7,6 +7,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from style_helper import pita, warna
+from sitasi_helper import (VDEM_DOI, VDEM_PENULIS_APA, VDEM_PENULIS_BIBTEX,
+                           VDEM_TAHUN, VDEM_VERSI, tampilkan_sitasi)
 
 st.set_page_config(page_title="V-Dem Explorer - IndoEcon", layout="wide")
 
@@ -361,6 +363,18 @@ c2.download_button(
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     key="dl_vdem_xl",
     on_click="ignore",
+)
+
+tampilkan_sitasi(
+    penulis_apa=VDEM_PENULIS_APA,
+    penulis_bibtex=VDEM_PENULIS_BIBTEX,
+    judul="V-Dem [Country-Year/Country-Date] Dataset",
+    versi=VDEM_VERSI,
+    tahun_sumber=VDEM_TAHUN,
+    basis_data="Varieties of Democracy (V-Dem) Project",
+    doi=VDEM_DOI,
+    url="https://www.v-dem.net/data/the-v-dem-dataset/",
+    akses=False,
 )
 
 # Grafik utama: pita rentang (codelow-codehigh) bila ada, lalu garis skor
