@@ -8,6 +8,8 @@ import requests
 import streamlit as st
 
 from style_helper import pita, warna
+from sitasi_helper import (DSP_PENULIS_APA, DSP_PENULIS_BIBTEX, DSP_TAHUN,
+                           DSP_VERSI, tampilkan_sitasi)
 
 st.set_page_config(
     page_title="Digital Society & Economy - IE IndoEcon Explorer",
@@ -274,6 +276,15 @@ with tab_findex:
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         key="dl_fin_xl", on_click="ignore")
 
+                    tampilkan_sitasi(
+                        penulis="World Bank",
+                        judul=hasil_fin["nama"],
+                        kode=hasil_fin["id"],
+                        tahun_sumber=df_fin["Pembaruan WDI"].iloc[0] if "Pembaruan WDI" in df_fin.columns else None,
+                        basis_data="Global Findex Database",
+                        url=hasil_fin["link"],
+                    )
+
                     fig = go.Figure()
                     fig.add_trace(go.Scatter(
                         x=df_fin["Tahun"], y=df_fin["Nilai"],
@@ -421,6 +432,16 @@ with tab_dsp:
                     f"DSP_{var_code}_Indonesia.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     key="dl_dsp_xl", on_click="ignore"
+                )
+
+                tampilkan_sitasi(
+                    penulis_apa=DSP_PENULIS_APA,
+                    penulis_bibtex=DSP_PENULIS_BIBTEX,
+                    judul="Digital Society Project Dataset",
+                    versi=DSP_VERSI,
+                    tahun_sumber=DSP_TAHUN,
+                    url="https://digitalsocietyproject.org/data/",
+                    akses=False,
                 )
 
                 # Grafik utama: pita rentang (codelow-codehigh) bila ada, lalu garis variabel
