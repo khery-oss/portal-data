@@ -328,9 +328,6 @@ with st.sidebar:
     st.divider()
     st.page_link(HAL_TES)
 
-# Jangkar untuk tombol "kembali ke atas".
-st.markdown('<div id="atas"></div>', unsafe_allow_html=True)
-
 # Tombol keranjang melayang di kanan atas, tampil di semua halaman kecuali halaman keranjang itu sendiri.
 if pg.title != HAL_KERANJANG.title:
     with st.container(key="keranjang_melayang"):
@@ -340,8 +337,5 @@ if pg.title != HAL_KERANJANG.title:
             icon=":material/shopping_basket:",
             help="Buka Keranjang Data",
         )
-
-with st.container(key="ke_atas"):
-    st.markdown('<a href="#atas" title="Kembali ke atas">↑</a>', unsafe_allow_html=True)
 
 pg.run()

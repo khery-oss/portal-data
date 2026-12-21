@@ -323,48 +323,6 @@ def apply_custom_theme() -> None:
             border-color: #3B82F6 !important;
         }
 
-        /* 12. Tombol kembali ke atas di kanan bawah */
-        .st-key-ke_atas {
-            position: fixed !important;
-            bottom: 4.5rem;
-            right: 1.5rem;
-            z-index: 999;
-            width: auto !important;
-        }
-
-        .st-key-ke_atas a {
-            display: flex !important;
-            align-items: center;
-            justify-content: center;
-            width: 2.6rem;
-            height: 2.6rem;
-            border-radius: 999px !important;
-            background-color: var(--secondary-background-color, #131B26) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color, #E2E8F0) 25%, transparent) !important;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
-            color: var(--text-color, #E2E8F0) !important;
-            text-decoration: none !important;
-            font-size: 1.2rem;
-            transition: border-color 0.15s ease;
-        }
-
-        .st-key-ke_atas a:hover {
-            border-color: #3B82F6 !important;
-        }
-
-        /* Jangkar #atas dan wadah tombol melayang tidak memakan ruang di halaman */
-        #atas {
-            scroll-margin-top: 10rem;
-        }
-
-        .stMainBlockContainer [data-testid="stElementContainer"]:has(#atas) {
-            height: 0;
-            margin-bottom: -0.85rem;
-        }
-
-        @media (prefers-reduced-motion: no-preference) {
-            html, [data-testid="stMain"] { scroll-behavior: smooth; }
-        }
         </style>
         """,
         unsafe_allow_html=True,
