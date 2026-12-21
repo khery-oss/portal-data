@@ -7,6 +7,7 @@ import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(page_title="UN SDG Data Explorer - Indonesia", layout="wide")
 
@@ -489,7 +490,7 @@ if hasil_tarik:
                                f"UN_SDG_{kode}_IDN_semua_dimensi.csv", "text/csv", key="dl_sdg_csv_all")
 
             rilis_seri = peta_seri.get(kode, {}).get("release")
-            tampilkan_sitasi(
+            sitasi_sdg = dict(
                 penulis="United Nations Statistics Division",
                 judul=judul,
                 kode=kode,
@@ -497,6 +498,21 @@ if hasil_tarik:
                 tahun_sumber=rilis_seri,
                 basis_data="Global SDG Indicators Database",
                 url="https://unstats.un.org/sdgs/dataportal",
+            )
+            tampilkan_sitasi(**sitasi_sdg)
+            # Keranjang menerima tampilan terpilih; dimensi digabung jadi satu teks, nilai tidak diubah.
+            dimensi_keranjang = (
+                df_view[dim_cols].apply(lambda r: " · ".join(f"{c}={r[c]}" for c in dim_cols), axis=1)
+                if dim_cols else "(tidak ada)"
+            )
+            tombol_tambah(
+                sumber="UN SDG", kode=kode, indikator=judul, frekuensi="Tahunan",
+                data=pd.DataFrame({
+                    "Periode": df_view["Tahun"].astype("string").fillna("(tidak ada)"),
+                    "Dimensi": dimensi_keranjang,
+                    "Nilai": df_view["Nilai (numerik)"],
+                }),
+                sitasi=sitasi_sdg, key="tambah_sdg",
             )
 
             # --- Grafik: satu garis per kombinasi dimensi ---
