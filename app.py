@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 import requests
 import streamlit as st
+from keranjang_helper import isi_keranjang
 from style_helper import apply_custom_theme
 
 # 1. Konfigurasi & tema dipanggil SEKALI saja di sini untuk semua halaman
@@ -179,7 +180,7 @@ def beranda() -> None:
     with st.container(key="beranda_arsitektur"):
         st.subheader("Arsitektur Modul Data")
         st.markdown(
-            "Pilih modul langsung dari kartu di bawah atau melalui bilah navigasi di sebelah kiri:"
+            "Pilih modul langsung dari kartu di bawah atau melalui menu di sidebar sebelah kiri:"
         )
 
     # Grid 2 kolom per baris (bingkai netral)
@@ -310,13 +311,46 @@ PAGES = {
     "comtrade": st.Page(find_page("9"), title="Comtrade", icon=":material/directions_boat:"),
 }
 
-pg = st.navigation(
-    [
-        st.Page(beranda, title="Beranda", icon=":material/home:", default=True),
-        *PAGES.values(),
-        st.Page(find_page("10"), title="Keranjang Data", icon=":material/shopping_basket:"),
-        st.Page("pages/99_test.py", title="Tes (sementara)", icon=":material/science:"),
-    ]
-)
+HAL_BERANDA = st.Page(beranda, title="Beranda", icon=":material/home:", default=True)
+HAL_KERANJANG = st.Page(find_page("10"), title="Keranjang Data", icon=":material/shopping_basket:")
+HAL_TES = st.Page("pages/99_test.py", title="Tes (sementara)", icon=":material/science:")
+
+# Kelompok sumber data di sidebar; tiap kelompok tampil sebagai menu lipat (dropdown).
+GRUP_SIDEBAR = {
+    "Makroekonomi & Keuangan": ["wb", "fred", "bps"],
+    "Perdagangan & Ekonomi Digital": ["comtrade", "dse"],
+    "Pembangunan, Kesehatan & Tata Kelola": ["unsdg", "who", "vdem"],
+}
+
+# Menu bawaan disembunyikan; sidebar dibangun sendiri di bawah agar sumber data bisa dikelompokkan
+# dan Keranjang Data tidak bercampur dengan daftar sumber data.
+pg = st.navigation([HAL_BERANDA, *PAGES.values(), HAL_KERANJANG, HAL_TES], position="hidden")
+
+with st.sidebar:
+    st.page_link(HAL_BERANDA)
+    st.caption("SUMBER DATA")
+    for nama_grup, kunci_modul in GRUP_SIDEBAR.items():
+        halaman_grup = [PAGES[k] for k in kunci_modul]
+        with st.expander(nama_grup, expanded=any(h.title == pg.title for h in halaman_grup)):
+            for halaman in halaman_grup:
+                st.page_link(halaman)
+    st.divider()
+    st.page_link(HAL_TES)
+
+# Jangkar untuk tombol "kembali ke atas".
+st.markdown('<div id="atas"></div>', unsafe_allow_html=True)
+
+# Tombol keranjang melayang di kanan atas, tampil di semua halaman kecuali halaman keranjang itu sendiri.
+if pg.title != HAL_KERANJANG.title:
+    with st.container(key="keranjang_melayang"):
+        st.page_link(
+            HAL_KERANJANG,
+            label=f"Keranjang ({len(isi_keranjang())})",
+            icon=":material/shopping_basket:",
+            help="Buka Keranjang Data",
+        )
+
+with st.container(key="ke_atas"):
+    st.markdown('<a href="#atas" title="Kembali ke atas">↑</a>', unsafe_allow_html=True)
 
 pg.run()
