@@ -6,6 +6,8 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from sitasi_helper import tampilkan_sitasi
+
 st.set_page_config(page_title="UN SDG Data Explorer - Indonesia", layout="wide")
 
 st.title("🇺🇳 United Nations (UN) SDG - Portal Data Indonesia")
@@ -485,6 +487,17 @@ if hasil_tarik:
                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_sdg_xl")
             c3.download_button("📥 Unduh CSV (semua dimensi)", df.to_csv(index=False).encode("utf-8"),
                                f"UN_SDG_{kode}_IDN_semua_dimensi.csv", "text/csv", key="dl_sdg_csv_all")
+
+            rilis_seri = peta_seri.get(kode, {}).get("release")
+            tampilkan_sitasi(
+                penulis="United Nations Statistics Division",
+                judul=judul,
+                kode=kode,
+                versi=rilis_seri,
+                tahun_sumber=rilis_seri,
+                basis_data="Global SDG Indicators Database",
+                url="https://unstats.un.org/sdgs/dataportal",
+            )
 
             # --- Grafik: satu garis per kombinasi dimensi ---
             satuan = " / ".join(sorted({str(s) for s in df_view["Satuan"].dropna().unique()})) or "Nilai"
