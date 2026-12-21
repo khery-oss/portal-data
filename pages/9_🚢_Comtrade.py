@@ -9,6 +9,7 @@ import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(page_title="Perdagangan Internasional - Indonesia", layout="wide")
 
@@ -431,10 +432,25 @@ if hasil:
         on_click="ignore",
     )
 
-    tampilkan_sitasi(
+    sitasi_ct = dict(
         penulis="United Nations Statistics Division",
         judul="UN Comtrade Database",
         url="https://comtradeplus.un.org",
+    )
+    tampilkan_sitasi(**sitasi_ct)
+    # Satu penarikan Comtrade bisa memuat beberapa komoditas dan dua arah sekaligus,
+    # jadi komoditas dan arah digabung jadi teks dimensi. Nilai tidak diubah.
+    tombol_tambah(
+        sumber="Comtrade",
+        kode="+".join(sorted(set(df["Kode"].astype(str)))),
+        indikator=f"Perdagangan barang Indonesia ({hasil['label']})",
+        frekuensi="Tahunan",
+        data=pd.DataFrame({
+            "Periode": df["Tahun"].astype(str),
+            "Dimensi": "Kode=" + df["Kode"].astype(str) + " · Arah=" + df["Arah"].astype(str),
+            "Nilai": df["Nilai (USD)"],
+        }),
+        sitasi=sitasi_ct, key="tambah_comtrade",
     )
 
     fig = go.Figure()
