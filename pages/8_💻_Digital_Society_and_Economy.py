@@ -10,6 +10,7 @@ import streamlit as st
 from style_helper import pita, warna
 from sitasi_helper import (DSP_PENULIS_APA, DSP_PENULIS_BIBTEX, DSP_TAHUN,
                            DSP_VERSI, tampilkan_sitasi)
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(
     page_title="Digital Society & Economy - IE IndoEcon Explorer",
@@ -276,13 +277,23 @@ with tab_findex:
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         key="dl_fin_xl", on_click="ignore")
 
-                    tampilkan_sitasi(
+                    sitasi_fin = dict(
                         penulis="World Bank",
                         judul=hasil_fin["nama"],
                         kode=hasil_fin["id"],
                         tahun_sumber=df_fin["Pembaruan WDI"].iloc[0] if "Pembaruan WDI" in df_fin.columns else None,
                         basis_data="Global Findex Database",
                         url=hasil_fin["link"],
+                    )
+                    tampilkan_sitasi(**sitasi_fin)
+                    tombol_tambah(
+                        sumber="Findex", kode=hasil_fin["id"], indikator=hasil_fin["nama"], frekuensi="Tahunan",
+                        data=pd.DataFrame({
+                            "Periode": df_fin["Tahun"].astype(str),
+                            "Dimensi": "(tidak ada)",
+                            "Nilai": df_fin["Nilai"],
+                        }),
+                        sitasi=sitasi_fin, key="tambah_findex",
                     )
 
                     fig = go.Figure()
@@ -434,7 +445,7 @@ with tab_dsp:
                     key="dl_dsp_xl", on_click="ignore"
                 )
 
-                tampilkan_sitasi(
+                sitasi_dsp = dict(
                     penulis_apa=DSP_PENULIS_APA,
                     penulis_bibtex=DSP_PENULIS_BIBTEX,
                     judul="Digital Society Project Dataset",
@@ -442,6 +453,16 @@ with tab_dsp:
                     tahun_sumber=DSP_TAHUN,
                     url="https://digitalsocietyproject.org/data/",
                     akses=False,
+                )
+                tampilkan_sitasi(**sitasi_dsp)
+                tombol_tambah(
+                    sumber="DSP", kode=var_code, indikator=var_code, frekuensi="Tahunan",
+                    data=pd.DataFrame({
+                        "Periode": df_view["year"].astype(str),
+                        "Dimensi": "(tidak ada)",
+                        "Nilai": df_view[var_code],
+                    }),
+                    sitasi=sitasi_dsp, key="tambah_dsp",
                 )
 
                 # Grafik utama: pita rentang (codelow-codehigh) bila ada, lalu garis variabel
