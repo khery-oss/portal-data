@@ -8,6 +8,8 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from sitasi_helper import tampilkan_sitasi
+
 st.set_page_config(page_title="Perdagangan Internasional - Indonesia", layout="wide")
 
 st.title("🚢 Perdagangan Internasional Indonesia (UN Comtrade)")
@@ -427,6 +429,12 @@ if hasil:
         "📊 Unduh Excel (.xlsx)", buf.getvalue(), "Comtrade_Indonesia.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_ct_xl",
         on_click="ignore",
+    )
+
+    tampilkan_sitasi(
+        penulis="United Nations Statistics Division",
+        judul="UN Comtrade Database",
+        url="https://comtradeplus.un.org",
     )
 
     fig = go.Figure()
