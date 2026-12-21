@@ -67,7 +67,7 @@ def _gabung_apa(nama: list) -> str:
     return nama[0] if len(nama) == 1 else ", ".join(nama[:-1]) + ", & " + nama[-1]
 
 
-def tampilkan_sitasi(
+def buat_sitasi(
     judul: str,
     url: str,
     penulis=None,
@@ -79,66 +79,75 @@ def tampilkan_sitasi(
     versi: str = None,
     doi: str = None,
     akses: bool = True,
-) -> None:
-    """Menampilkan sitasi siap salin.
+):
+    """Menyusun teks sitasi. Mengembalikan (apa_indonesia, apa_english, bibtex),
+    atau None bila penulis tidak terbaca (sitasi tidak dikarang)."""
+    if isinstance(penulis, str):
+        penulis = [penulis]
+    if penulis:
+        penulis_apa = penulis_apa or _gabung_apa(penulis)
+        penulis_bibtex = penulis_bibtex or " and ".join("{" + _bib(p) + "}" for p in penulis)
+    if not penulis_apa or not penulis_bibtex:
+        return None
+
+    tahun = _tahun(tahun_sumber)
+    hari_ini = datetime.datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    tautan = f"https://doi.org/{doi}" if doi else url
+    kurung = "; ".join(x for x in (kode, versi) if x)
+    judul_lengkap = judul + (f" ({kurung})" if kurung else "")
+
+    def apa(bahasa: str) -> str:
+        if bahasa == "id":
+            th, jenis, bulan = tahun or "t.t.", "Set data", BULAN_ID
+            akhir = f"Diakses {hari_ini.day} {bulan[hari_ini.month - 1]} {hari_ini.year}, dari {tautan}"
+        else:
+            th, jenis, bulan = tahun or "n.d.", "Data set", BULAN_EN
+            akhir = f"Retrieved {bulan[hari_ini.month - 1]} {hari_ini.day}, {hari_ini.year}, from {tautan}"
+        if not akses:
+            akhir = tautan
+        nama = penulis_apa if penulis_apa.endswith(".") else penulis_apa + "."
+        bagian = [f"{nama} ({th}). {judul_lengkap} [{jenis}]."]
+        if basis_data:
+            bagian.append(f"{basis_data}.")
+        bagian.append(akhir)
+        return " ".join(bagian)
+
+    bib_kunci = re.sub(
+        r"_+", "_",
+        re.sub(r"\W+", "_", f"{penulis_apa.split(',')[0]}_{kode or versi or ''}_{tahun or 'tt'}"),
+    ).strip("_")
+    baris = [f"@misc{{{bib_kunci},", f"  author = {{{penulis_bibtex}}},",
+             f"  title = {{{{{_bib(judul_lengkap)}}}}},"]
+    if tahun:
+        baris.append(f"  year = {{{tahun}}},")
+    if basis_data:
+        baris.append(f"  howpublished = {{{_bib(basis_data)}}},")
+    if doi:
+        baris.append(f"  doi = {{{doi}}},")
+    baris.append(f"  url = {{{tautan}}},")
+    if akses:
+        baris.append(f"  urldate = {{{hari_ini.isoformat()}}},")
+    baris.append("}")
+
+    return apa("id"), apa("en"), "\n".join(baris)
+
+
+def tampilkan_sitasi(**kwargs) -> None:
+    """Menampilkan sitasi siap salin. Argumen sama dengan buat_sitasi().
 
     penulis        : nama lembaga (teks) atau daftar nama lembaga.
     penulis_apa/_bibtex : dipakai untuk penulis perorangan (V-Dem, DSP).
     tahun_sumber   : teks tanggal pembaruan dari API; tahunnya diambil apa adanya.
     akses=False    : untuk dataset berversi tetap (V-Dem, DSP), tanggal akses tidak dicantumkan.
     """
-    if isinstance(penulis, str):
-        penulis = [penulis]
-    if penulis:
-        penulis_apa = penulis_apa or _gabung_apa(penulis)
-        penulis_bibtex = penulis_bibtex or " and ".join("{" + _bib(p) + "}" for p in penulis)
-
     with st.expander(":material/format_quote: Sitasi Data (APA 7 & BibTeX)", expanded=False):
-        if not penulis_apa or not penulis_bibtex:
+        hasil = buat_sitasi(**kwargs)
+        if hasil is None:
             st.warning("Penulis atau lembaga sumber tidak terbaca, jadi sitasi tidak dibuat. "
-                       f"Rujuk halaman resmi: {url}")
+                       f"Rujuk halaman resmi: {kwargs.get('url')}")
             return
-
-        tahun = _tahun(tahun_sumber)
-        hari_ini = datetime.datetime.now(ZoneInfo("Asia/Jakarta")).date()
-        tautan = f"https://doi.org/{doi}" if doi else url
-        kurung = "; ".join(x for x in (kode, versi) if x)
-        judul_lengkap = judul + (f" ({kurung})" if kurung else "")
-
-        def apa(bahasa: str) -> str:
-            if bahasa == "id":
-                th, jenis, bulan = tahun or "t.t.", "Set data", BULAN_ID
-                akhir = f"Diakses {hari_ini.day} {bulan[hari_ini.month - 1]} {hari_ini.year}, dari {tautan}"
-            else:
-                th, jenis, bulan = tahun or "n.d.", "Data set", BULAN_EN
-                akhir = f"Retrieved {bulan[hari_ini.month - 1]} {hari_ini.day}, {hari_ini.year}, from {tautan}"
-            if not akses:
-                akhir = tautan
-            nama = penulis_apa if penulis_apa.endswith(".") else penulis_apa + "."
-            bagian = [f"{nama} ({th}). {judul_lengkap} [{jenis}]."]
-            if basis_data:
-                bagian.append(f"{basis_data}.")
-            bagian.append(akhir)
-            return " ".join(bagian)
-
-        bib_kunci = re.sub(
-            r"_+", "_",
-            re.sub(r"\W+", "_", f"{penulis_apa.split(',')[0]}_{kode or versi or ''}_{tahun or 'tt'}"),
-        ).strip("_")
-        baris = [f"@misc{{{bib_kunci},", f"  author = {{{penulis_bibtex}}},",
-                 f"  title = {{{{{_bib(judul_lengkap)}}}}},"]
-        if tahun:
-            baris.append(f"  year = {{{tahun}}},")
-        if basis_data:
-            baris.append(f"  howpublished = {{{_bib(basis_data)}}},")
-        if doi:
-            baris.append(f"  doi = {{{doi}}},")
-        baris.append(f"  url = {{{tautan}}},")
-        if akses:
-            baris.append(f"  urldate = {{{hari_ini.isoformat()}}},")
-        baris.append("}")
-
+        apa_id, apa_en, bibtex = hasil
         t_id, t_en, t_bib = st.tabs(["APA (Indonesia)", "APA (English)", "BibTeX"])
-        t_id.code(apa("id"), language=None, wrap_lines=True)
-        t_en.code(apa("en"), language=None, wrap_lines=True)
-        t_bib.code("\n".join(baris), language="latex")
+        t_id.code(apa_id, language=None, wrap_lines=True)
+        t_en.code(apa_en, language=None, wrap_lines=True)
+        t_bib.code(bibtex, language="latex")
