@@ -110,11 +110,18 @@ def cari_seri(teks: str) -> list:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def tarik_observasi(series_id: str) -> list:
-    """Semua observasi satu seri. Jumlah baris harus sama dengan count dari API, kalau tidak data ditolak."""
+def tarik_observasi(series_id: str, frequency: str = None, aggregation_method: str = None) -> list:
+    """Semua observasi satu seri. Jumlah baris harus sama dengan count dari API, kalau tidak data ditolak.
+
+    Bila frequency diisi, agregasi dikerjakan oleh server FRED (parameter resmi API-nya),
+    bukan dihitung ulang di sini.
+    """
+    tambahan = {}
+    if frequency:
+        tambahan = {"frequency": frequency, "aggregation_method": aggregation_method or "avg"}
     semua, offset, total = [], 0, 0
     while True:
-        js = fred_get("series/observations", series_id=series_id, limit=100000, offset=offset)
+        js = fred_get("series/observations", series_id=series_id, limit=100000, offset=offset, **tambahan)
         bagian = js.get("observations", [])
         total = int(js.get("count", 0))
         semua.extend(bagian)
@@ -236,31 +243,77 @@ with st.expander("ℹ️ Detail Metadata & Sumber Resmi", expanded=False):
 # =============================================================================
 st.subheader("3. Penarikan & Visualisasi Data")
 
-frekuensi_asli = (selected_fred.get("frequency") or "").lower()
-tampilkan_resample = any(f in frekuensi_asli for f in ["daily", "weekly", "harian", "mingguan", "business"])
-
-# nama pilihan -> (aturan resample, keterangan di file, akhiran nama file)
-AGREGASI = {
-    "Bulanan (rata-rata)": ("ME", "Rata-rata bulanan", "bulanan"),
-    "Kuartalan (rata-rata)": ("QE", "Rata-rata kuartalan", "kuartalan"),
-    "Tahunan (rata-rata)": ("YE", "Rata-rata tahunan", "tahunan"),
+# Agregasi dikerjakan oleh API FRED sendiri lewat parameter frequency dan aggregation_method.
+# FRED hanya bisa menurunkan frekuensi, tidak bisa menaikkan, jadi pilihannya dibatasi
+# oleh frekuensi asli seri. Urutan di bawah dipakai hanya untuk membandingkan, bukan menebak.
+URUTAN_FREKUENSI = {"d": 0, "w": 1, "bw": 2, "m": 3, "q": 4, "sa": 5, "a": 6}
+# nama pilihan -> (kode frequency API, akhiran nama berkas)
+TARGET_FREKUENSI = {
+    "Bulanan": ("m", "bulanan"),
+    "Kuartalan": ("q", "kuartalan"),
+    "Semesteran": ("sa", "semesteran"),
+    "Tahunan": ("a", "tahunan"),
 }
+# nama pilihan -> (kode aggregation_method API, keterangan yang ditulis ke kolom berkas)
+METODE_AGREGASI = {
+    "Rata-rata": ("avg", "rata-rata"),
+    "Jumlah": ("sum", "jumlah"),
+    "Nilai akhir periode": ("eop", "nilai akhir periode"),
+}
+
+
+def peringkat_frekuensi(seri: dict):
+    """Peringkat frekuensi asli seri dari metadata FRED. None bila tidak dikenali (tidak ditebak)."""
+    pendek = (seri.get("frequency_short") or "").strip().lower()
+    if pendek in URUTAN_FREKUENSI:
+        return URUTAN_FREKUENSI[pendek]
+    panjang = (seri.get("frequency") or "").strip().lower()
+    for teks, kode in (("daily", "d"), ("business", "d"), ("biweekly", "bw"), ("weekly", "w"),
+                       ("monthly", "m"), ("quarterly", "q"), ("semiannual", "sa"), ("annual", "a")):
+        if panjang.startswith(teks):
+            return URUTAN_FREKUENSI[kode]
+    return None
+
+
+peringkat_asli = peringkat_frekuensi(selected_fred)
+pilihan_target = (
+    [n for n, (kode, _) in TARGET_FREKUENSI.items() if URUTAN_FREKUENSI[kode] > peringkat_asli]
+    if peringkat_asli is not None else []
+)
 
 col_opt1, col_opt2 = st.columns([1, 2])
 with col_opt1:
-    if tampilkan_resample:
+    if pilihan_target:
         resample_pilihan = st.selectbox(
             "Agregasi Frekuensi:",
-            ["Asli (tanpa agregasi)"] + list(AGREGASI.keys())
+            ["Asli (tanpa agregasi)"] + pilihan_target
         )
     else:
         resample_pilihan = "Asli (tanpa agregasi)"
         st.caption(f"Frekuensi data: **{selected_fred.get('frequency', '-')}**")
+with col_opt2:
+    if resample_pilihan in TARGET_FREKUENSI:
+        metode_pilihan = st.selectbox("Metode Agregasi (dihitung oleh FRED):", list(METODE_AGREGASI))
+        st.caption(
+            f"Frekuensi asli: **{selected_fred.get('frequency', '-')}**. Angka hasil agregasi dikirim "
+            "langsung oleh API FRED, tidak dihitung ulang di sini, sehingga kolom "
+            "**Jumlah Observasi Periode** tidak tersedia untuk hasil agregasi."
+        )
+    else:
+        metode_pilihan = None
 
 if st.button("📊 Ambil Data FRED", type="primary"):
     with st.spinner(f"Mengambil seluruh observasi untuk '{selected_fred['title']}'..."):
         try:
-            raw_obs = tarik_observasi(series_id)
+            if resample_pilihan in TARGET_FREKUENSI:
+                kode_frek, akhiran = TARGET_FREKUENSI[resample_pilihan]
+                kode_metode, nama_metode = METODE_AGREGASI[metode_pilihan]
+                ket_agregasi = f"{resample_pilihan} ({nama_metode}, dihitung oleh FRED)"
+            else:
+                kode_frek, kode_metode, akhiran = None, None, None
+                ket_agregasi = "Tanpa agregasi (data asli)"
+
+            raw_obs = tarik_observasi(series_id, kode_frek, kode_metode)
 
             records_fred, kosong = [], 0
             for row in raw_obs:
@@ -276,17 +329,6 @@ if st.button("📊 Ambil Data FRED", type="primary"):
                 df_fred = pd.DataFrame(records_fred)
                 df_fred["Tanggal"] = pd.to_datetime(df_fred["Tanggal"])
                 df_fred = df_fred.sort_values(by="Tanggal", ascending=True).reset_index(drop=True)
-
-                # Agregasi hanya bila dipilih pengguna; tanpa pembulatan, dengan jumlah observasi per periode
-                if resample_pilihan in AGREGASI:
-                    aturan, ket_agregasi, akhiran = AGREGASI[resample_pilihan]
-                    g = df_fred.set_index("Tanggal")["Nilai"].resample(aturan).agg(["mean", "count"])
-                    df_fred = (
-                        g.rename(columns={"mean": "Nilai", "count": "Jumlah Observasi Periode"})
-                        .reset_index()
-                    )
-                else:
-                    ket_agregasi, akhiran = "Tanpa agregasi (data asli)", None
 
                 df_fred["Agregasi"] = ket_agregasi
                 df_fred["ID Seri"] = series_id
@@ -305,7 +347,7 @@ if st.button("📊 Ambil Data FRED", type="primary"):
                     "df": df_fred,
                     "n_kosong": kosong,
                     "seri": dict(selected_fred),
-                    "agregasi": ket_agregasi if akhiran else None,
+                    "agregasi": f"{resample_pilihan} ({nama_metode}) oleh FRED" if akhiran else None,
                     "akhiran": akhiran,
                     "sumber": sumber_fred,
                     "galat_sumber": galat_sumber,
@@ -405,6 +447,4 @@ if hasil:
                 "Tanggal": tabel["Tanggal"].dt.strftime("%Y-%m-%d"),
                 "Nilai": tabel["Nilai"].map(lambda v: "(kosong)" if pd.isna(v) else repr(float(v))),
             })
-            if "Jumlah Observasi Periode" in tabel.columns:
-                tampil["Jumlah Observasi Periode"] = tabel["Jumlah Observasi Periode"]
             st.dataframe(tampil, use_container_width=True, hide_index=True)
