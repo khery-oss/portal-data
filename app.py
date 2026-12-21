@@ -314,6 +314,7 @@ pg = st.navigation(
     [
         st.Page(beranda, title="Beranda", icon=":material/home:", default=True),
         *PAGES.values(),
+        st.Page(find_page("10"), title="Keranjang Data", icon=":material/shopping_basket:"),
         st.Page("pages/99_test.py", title="Tes (sementara)", icon=":material/science:"),
     ]
 )
