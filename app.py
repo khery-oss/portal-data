@@ -1,4 +1,5 @@
 import re
+import time
 from pathlib import Path
 import requests
 import streamlit as st
@@ -14,6 +15,56 @@ apply_custom_theme()
 
 TARGET_EMAIL = "indoecon.project@gmail.com"
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
+
+
+# Jeda minimal antarkiriman dalam satu sesi, untuk meredam spam/klik ganda.
+JEDA_KIRIM_DETIK = 60
+BATAS_PANJANG = {"nama": 200, "email": 254, "pesan": 5000}
+
+
+def _formsubmit_id() -> str:
+    """ID FormSubmit dari secrets (alias acak, agar email asli tidak terbaca di kode publik).
+
+    Jika belum diatur, kembali ke alamat email biasa.
+    """
+    try:
+        return st.secrets.get("FORMSUBMIT_ID", TARGET_EMAIL)
+    except Exception:
+        return TARGET_EMAIL
+
+
+def kirim_masukan(nama: str, email: str, kategori: str, pesan: str) -> tuple[bool, str]:
+    """Kirim pesan lewat endpoint AJAX FormSubmit dan periksa jawabannya.
+
+    Endpoint AJAX menjawab JSON berisi status `success`, sehingga keberhasilan bisa dipastikan.
+    Endpoint biasa selalu menjawab halaman HTML berstatus 200, termasuk saat formulir belum
+    diaktivasi, sehingga pesan sukses bisa tampil walau email tidak pernah terkirim.
+    """
+    payload = {
+        "name": nama.strip()[: BATAS_PANJANG["nama"]],
+        "email": email.strip()[: BATAS_PANJANG["email"]],
+        "category": kategori,
+        "message": pesan.strip()[: BATAS_PANJANG["pesan"]],
+        "_subject": f"[{kategori}] Pesan dari IE IndoEcon Explorer",
+        "_template": "table",
+        "_captcha": "false",
+    }
+    try:
+        res = requests.post(
+            f"https://formsubmit.co/ajax/{_formsubmit_id()}",
+            data=payload,
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+    except requests.RequestException:
+        return False, "server pengiriman tidak dapat dihubungi"
+    try:
+        jawaban = res.json()
+    except ValueError:
+        return False, f"jawaban server tidak dikenali, status {res.status_code}"
+    if str(jawaban.get("success")).lower() == "true":
+        return True, ""
+    return False, str(jawaban.get("message") or f"status {res.status_code}")
 
 
 def is_valid_email(email: str) -> bool:
@@ -216,31 +267,19 @@ def beranda() -> None:
                 elif not is_valid_email(email_pengirim):
                     st.error("Format alamat email tidak valid (pastikan format seperti nama@domain.com).")
                 else:
-                    with st.spinner("Mengirimkan pesan ke email pengembang..."):
-                        endpoint = f"https://formsubmit.co/{TARGET_EMAIL}"
-                        payload = {
-                            "name": nama_pengirim,
-                            "email": email_pengirim,
-                            "category": tipe_pesan,
-                            "message": isi_pesan,
-                            "_subject": f"[{tipe_pesan}] Pesan dari IE IndoEcon Explorer",
-                            "_captcha": "false",
-                        }
-                        headers = {"User-Agent": "Mozilla/5.0"}
-
-                        try:
-                            res = requests.post(endpoint, data=payload, headers=headers, timeout=10)
-                            if res.status_code in [200, 302]:
-                                st.success("Terima kasih! Laporan/masukan Anda telah berhasil dikirimkan ke email pengembang.")
-                            else:
-                                st.warning(
-                                    f"Formulir daring sedang mengalami kendala jaringan (Status: {res.status_code}). "
-                                    f"Silakan kirimkan laporan Anda secara langsung melalui email: `{TARGET_EMAIL}`"
-                                )
-                        except Exception:
+                    sisa_jeda = JEDA_KIRIM_DETIK - (time.time() - st.session_state.get("waktu_kirim_terakhir", 0))
+                    if sisa_jeda > 0:
+                        st.warning(f"Pesan baru saja terkirim. Tunggu {int(sisa_jeda) + 1} detik sebelum mengirim lagi.")
+                    else:
+                        with st.spinner("Mengirimkan pesan ke email pengembang..."):
+                            berhasil, info = kirim_masukan(nama_pengirim, email_pengirim, tipe_pesan, isi_pesan)
+                        if berhasil:
+                            st.session_state["waktu_kirim_terakhir"] = time.time()
+                            st.success("Terima kasih! Laporan/masukan Anda telah berhasil dikirimkan ke email pengembang.")
+                        else:
                             st.warning(
-                                "Koneksi ke server pengiriman laporan dibatasi oleh jaringan. "
-                                f"Silakan kirimkan masukan secara langsung melalui email: `{TARGET_EMAIL}`"
+                                f"Pesan belum terkirim ({info}). "
+                                f"Silakan kirimkan laporan Anda secara langsung melalui email: `{TARGET_EMAIL}`"
                             )
 
     # =========================================================================
