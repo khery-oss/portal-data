@@ -9,6 +9,8 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from sitasi_helper import tampilkan_sitasi
+
 st.set_page_config(page_title="BPS Explorer - IndoEcon", layout="wide")
 
 st.title("🏛️ BPS (Badan Pusat Statistik) - Statistik Resmi Indonesia")
@@ -446,6 +448,14 @@ if hasil:
                                df[[c for c in df.columns if c != "_urut"]].to_csv(index=False).encode("utf-8"),
                                f"BPS_{hasil['var_id']}_semua_dimensi.csv", "text/csv",
                                key="dl_bps_csv_all", on_click="ignore")
+
+            tampilkan_sitasi(
+                penulis="Badan Pusat Statistik",
+                judul=hasil["judul"],
+                kode=str(hasil["var_id"]),
+                tahun_sumber=meta.get("last_update"),
+                url=url_bps(hasil["var_id"], hasil["judul"]),
+            )
 
             # --- Grafik: satu garis per kombinasi dimensi; periode turunan menjadi bagian sumbu waktu ---
             multi_periode = df_view["Periode"].nunique() > 1
