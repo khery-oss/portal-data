@@ -7,6 +7,7 @@ import requests
 import streamlit as st
 
 from style_helper import warna
+from sitasi_helper import tampilkan_sitasi
 
 st.set_page_config(page_title="FRED - Portal Data Indonesia", layout="wide")
 st.title("📈 Federal Reserve Economic Data (FRED) - Indonesia")
@@ -124,6 +125,19 @@ def tarik_observasi(series_id: str) -> list:
             f"Jumlah observasi terkumpul ({len(semua)}) tidak sama dengan count di API ({total}). Data ditolak."
         )
     return [{"date": o.get("date"), "value": o.get("value")} for o in semua]
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def sumber_asli_fred(series_id: str) -> list:
+    """Nama lembaga sumber asli seri (bukan FRED). Gagal = exception (tidak ikut di-cache)."""
+    rilis = fred_get("series/release", series_id=series_id).get("releases") or []
+    if not rilis:
+        raise RuntimeError("Rilis seri tidak ditemukan di API FRED.")
+    sumber = fred_get("release/sources", release_id=rilis[0]["id"]).get("sources") or []
+    nama = [s["name"] for s in sumber if s.get("name")]
+    if not nama:
+        raise RuntimeError("Sumber rilis tidak ditemukan di API FRED.")
+    return nama
 
 
 # =============================================================================
@@ -310,6 +324,20 @@ if st.button("📊 Ambil Data FRED", type="primary"):
                 f"{nama_berkas}.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 on_click="ignore"
+            )
+
+            try:
+                sumber_fred = sumber_asli_fred(series_id)
+            except Exception as e:
+                sumber_fred = None
+                st.caption(f"Sumber asli seri tidak terbaca dari API FRED: {aman(e)}")
+            tampilkan_sitasi(
+                penulis=sumber_fred,
+                judul=judul_seri,
+                kode=series_id,
+                tahun_sumber=selected_fred.get("last_updated"),
+                basis_data="FRED, Federal Reserve Bank of St. Louis",
+                url=f"https://fred.stlouisfed.org/series/{series_id}",
             )
 
             # Plotly Interaktif
