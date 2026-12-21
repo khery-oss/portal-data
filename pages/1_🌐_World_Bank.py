@@ -9,6 +9,7 @@ import streamlit as st
 
 from style_helper import warna
 from sitasi_helper import tampilkan_sitasi
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(page_title="World Bank Data Explorer - Indonesia", layout="wide")
 
@@ -330,96 +331,120 @@ if st.button("📊 Ambil Data Indonesia", type="primary"):
                         continue
 
             if not records:
-                st.warning(
-                    f"Indikator **'{selected_ind['name']}'** terdaftar di World Bank "
-                    "namun data untuk Indonesia belum tersedia. Silakan pilih indikator lain."
+                st.session_state["wb_hasil"] = {"kosong": True, "nama": selected_ind["name"]}
+            else:
+                # Satuan mengikuti nama indikator resmi World Bank (tanpa tebakan)
+                df = (
+                    pd.DataFrame(records)
+                    .rename(columns={"nilai_raw": "Nilai"})
+                    .sort_values(by="Tahun", ascending=True)
+                    .reset_index(drop=True)
                 )
-                st.stop()
+                df["Indikator"] = selected_ind["name"]
+                df["Kode Indikator"] = kode_indikator
+                df["Database"] = f"{nama_sumber} (id {source_id})"
+                df["Organisasi Sumber"] = selected_ind["sourceOrg"]
+                if meta_resp.get("lastupdated"):
+                    df["Pembaruan WDI"] = meta_resp["lastupdated"]
 
-            # Satuan mengikuti nama indikator resmi World Bank (tanpa tebakan)
-            val_col = "Nilai"
-            df = (
-                pd.DataFrame(records)
-                .rename(columns={"nilai_raw": val_col})
-                .sort_values(by="Tahun", ascending=True)
-                .reset_index(drop=True)
-            )
-            df["Indikator"] = selected_ind["name"]
-            df["Kode Indikator"] = kode_indikator
-            df["Database"] = f"{nama_sumber} (id {source_id})"
-            df["Organisasi Sumber"] = selected_ind["sourceOrg"]
-            if meta_resp.get("lastupdated"):
-                df["Pembaruan WDI"] = meta_resp["lastupdated"]
-
-            if df["Tahun"].duplicated().any():
-                st.warning(
-                    "Ada lebih dari satu nilai untuk tahun yang sama. Semua baris ditampilkan apa adanya, "
-                    "tanpa diratakan."
-                )
-
-            st.success(f"Berhasil menarik **{len(df)}** observasi tahunan untuk Indonesia!")
-            st.divider()
-
-            st.markdown(f"🔗 **Halaman Resmi World Bank:** [{selected_ind['name']}]({link_resmi})")
-
-            # Tombol Download
-            col1, col2 = st.columns(2)
-            col1.download_button(
-                "📥 Unduh CSV",
-                df.to_csv(index=False).encode("utf-8"),
-                f"{kode_indikator}_indonesia.csv",
-                "text/csv",
-                on_click="ignore"
-            )
-            buffer = io.BytesIO()
-            with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-                df.to_excel(writer, index=False, sheet_name="World Bank Data")
-            col2.download_button(
-                "📊 Unduh Excel (.xlsx)",
-                buffer.getvalue(),
-                f"{kode_indikator}_indonesia.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                on_click="ignore"
-            )
-
-            tampilkan_sitasi(
-                penulis="World Bank",
-                judul=selected_ind["name"],
-                kode=kode_indikator,
-                tahun_sumber=meta_resp.get("lastupdated"),
-                basis_data=nama_sumber,
-                url=link_resmi,
-            )
-
-            # Visualisasi Plotly
-            fig = go.Figure()
-            fig.add_trace(go.Scatter(
-                x=df["Tahun"],
-                y=df[val_col],
-                mode="lines+markers",
-                name="Indonesia (World Bank)",
-                line=dict(width=2.5, color=warna(0)),
-                marker=dict(size=7),
-                hovertemplate="Tahun %{x}<br>Nilai: %{y:,}<extra></extra>"
-            ))
-            fig.update_layout(
-                xaxis=dict(title="Tahun", tickmode="linear"),
-                yaxis=dict(title=selected_ind["name"]),
-                hovermode="x unified",
-                margin=dict(l=20, r=20, t=30, b=20)
-            )
-            st.plotly_chart(fig, use_container_width=True)
-
-            with st.expander("📋 Tabel Angka Lengkap"):
-                tabel = df.sort_values(by="Tahun", ascending=False)
-                st.dataframe(
-                    pd.DataFrame({
-                        "Tahun": tabel["Tahun"],
-                        "Nilai": tabel[val_col].map(lambda v: repr(float(v))),
-                    }),
-                    use_container_width=True,
-                    hide_index=True
-                )
+                st.session_state["wb_hasil"] = {
+                    "kosong": False,
+                    "df": df,
+                    "nama": selected_ind["name"],
+                    "kode": kode_indikator,
+                    "link": link_resmi,
+                    "nama_sumber": nama_sumber,
+                    "lastupdated": meta_resp.get("lastupdated"),
+                }
 
         except Exception as e:
+            st.session_state["wb_hasil"] = None
             st.error(f"Gagal mengambil data dari server World Bank: {e}")
+
+hasil = st.session_state.get("wb_hasil")
+
+if hasil:
+    st.divider()
+
+    if hasil["kosong"]:
+        st.warning(
+            f"Indikator **'{hasil['nama']}'** terdaftar di World Bank "
+            "namun data untuk Indonesia belum tersedia. Silakan pilih indikator lain."
+        )
+    else:
+        df = hasil["df"]
+        st.markdown(f"**Hasil untuk indikator `{hasil['kode']}`:** {hasil['nama']}")
+
+        if df["Tahun"].duplicated().any():
+            st.warning(
+                "Ada lebih dari satu nilai untuk tahun yang sama. Semua baris ditampilkan apa adanya, "
+                "tanpa diratakan."
+            )
+
+        st.success(f"Berhasil menarik **{len(df)}** observasi tahunan untuk Indonesia!")
+        st.markdown(f"🔗 **Halaman Resmi World Bank:** [{hasil['nama']}]({hasil['link']})")
+
+        # Tombol Download
+        col1, col2 = st.columns(2)
+        col1.download_button(
+            "📥 Unduh CSV",
+            df.to_csv(index=False).encode("utf-8"),
+            f"{hasil['kode']}_indonesia.csv",
+            "text/csv",
+            on_click="ignore"
+        )
+        buffer = io.BytesIO()
+        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+            df.to_excel(writer, index=False, sheet_name="World Bank Data")
+        col2.download_button(
+            "📊 Unduh Excel (.xlsx)",
+            buffer.getvalue(),
+            f"{hasil['kode']}_indonesia.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            on_click="ignore"
+        )
+
+        sitasi_wb = dict(
+            penulis="World Bank",
+            judul=hasil["nama"],
+            kode=hasil["kode"],
+            tahun_sumber=hasil["lastupdated"],
+            basis_data=hasil["nama_sumber"],
+            url=hasil["link"],
+        )
+        tampilkan_sitasi(**sitasi_wb)
+        tombol_tambah(
+            sumber="World Bank", kode=hasil["kode"], indikator=hasil["nama"], frekuensi="Tahunan",
+            data=pd.DataFrame({"Periode": df["Tahun"].astype(str), "Dimensi": "(tidak ada)", "Nilai": df["Nilai"]}),
+            sitasi=sitasi_wb, key="tambah_wb",
+        )
+
+        # Visualisasi Plotly
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=df["Tahun"],
+            y=df["Nilai"],
+            mode="lines+markers",
+            name="Indonesia (World Bank)",
+            line=dict(width=2.5, color=warna(0)),
+            marker=dict(size=7),
+            hovertemplate="Tahun %{x}<br>Nilai: %{y:,}<extra></extra>"
+        ))
+        fig.update_layout(
+            xaxis=dict(title="Tahun", tickmode="linear"),
+            yaxis=dict(title=hasil["nama"]),
+            hovermode="x unified",
+            margin=dict(l=20, r=20, t=30, b=20)
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        with st.expander("📋 Tabel Angka Lengkap"):
+            tabel = df.sort_values(by="Tahun", ascending=False)
+            st.dataframe(
+                pd.DataFrame({
+                    "Tahun": tabel["Tahun"],
+                    "Nilai": tabel["Nilai"].map(lambda v: repr(float(v))),
+                }),
+                use_container_width=True,
+                hide_index=True
+            )
