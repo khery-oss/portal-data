@@ -13,11 +13,28 @@ import streamlit as st
 # -----------------------------------------------------------------------------
 # Konstanta dataset lokal. WAJIB disamakan dengan versi berkas CSV yang dipakai.
 # -----------------------------------------------------------------------------
-# V-Dem v16 punya sekitar 40 penulis. Salin daftar lengkapnya dari berkas
-# "Suggested Citations" di ZIP V-Dem v16 atau dari https://www.v-dem.net/about/faq
-# Selama masih None, sitasi V-Dem tidak ditampilkan (lebih baik kosong daripada salah).
-VDEM_PENULIS_APA = None      # contoh format: "Coppedge, M., Gerring, J., Knutsen, C. H., ... Ziblatt, D."
-VDEM_PENULIS_BIBTEX = None   # contoh format: "Coppedge, Michael and Gerring, John and ... and Ziblatt, Daniel"
+# Sumber daftar penulis: berkas "Suggested Citations" resmi V-Dem Institute,
+# https://github.com/vdeminstitute/vdemdata (bagian "V-Dem Country-Year+Others Dataset"),
+# dan https://www.v-dem.net/about/faq. Seluruhnya 38 penulis.
+# APA 7 untuk 21 penulis atau lebih: tulis 19 nama pertama, elipsis, lalu nama terakhir.
+VDEM_PENULIS_APA = (
+    "Coppedge, M., Gerring, J., Knutsen, C. H., Lindberg, S. I., Teorell, J., Altman, D., "
+    "Angiolillo, F., Bernhard, M., Cornell, A., Fish, M. S., Fox, L., Gastaldi, L., "
+    "Gjerløw, H., Glynn, A., Good God, A., Hicken, A., Kinzelbach, K., Krusell, J., "
+    "Marquardt, K. L., ... Ziblatt, D."
+)
+VDEM_PENULIS_BIBTEX = (
+    "Coppedge, Michael and Gerring, John and Knutsen, Carl Henrik and Lindberg, Staffan I. "
+    "and Teorell, Jan and Altman, David and Angiolillo, Fabio and Bernhard, Michael "
+    "and Cornell, Agnes and Fish, M. Steven and Fox, Linnea and Gastaldi, Lisa "
+    "and Gjerløw, Haakon and Glynn, Adam and Good God, Ana and Hicken, Allen "
+    "and Kinzelbach, Katrin and Krusell, Joshua and Marquardt, Kyle L. and McMann, Kelly "
+    "and Mechkova, Valeriya and Medzihorsky, Juraj and Neundorf, Anja and Paxton, Pamela "
+    "and Pemstein, Daniel and Pernes, Josefine and von Römer, Johannes and Seim, Brigitte "
+    "and Sigman, Rachel and Skaaning, Svend-Erik and Staton, Jeffrey and Sundström, Aksel "
+    "and Tannenberg, Marcus and Tzelgov, Eitan and Wang, Yi-ting and Wig, Tore "
+    "and Wilson, Steven and Ziblatt, Daniel"
+)
 VDEM_VERSI, VDEM_TAHUN, VDEM_DOI = "v16", "2026", "10.23696/vdemds26"
 
 # Sumber: https://digitalsocietyproject.org/data/ (sitasi resmi DSP v8, 2026)
@@ -104,8 +121,12 @@ def tampilkan_sitasi(
             bagian.append(akhir)
             return " ".join(bagian)
 
-        kunci = re.sub(r"\W+", "_", f"{penulis_apa.split(',')[0]}_{kode or versi or ''}_{tahun or 'tt'}").strip("_")
-        baris = [f"@misc{{{kunci},", f"  author = {{{penulis_bibtex}}},", f"  title = {{{{{_bib(judul_lengkap)}}}}},"]
+        bib_kunci = re.sub(
+            r"_+", "_",
+            re.sub(r"\W+", "_", f"{penulis_apa.split(',')[0]}_{kode or versi or ''}_{tahun or 'tt'}"),
+        ).strip("_")
+        baris = [f"@misc{{{bib_kunci},", f"  author = {{{penulis_bibtex}}},",
+                 f"  title = {{{{{_bib(judul_lengkap)}}}}},"]
         if tahun:
             baris.append(f"  year = {{{tahun}}},")
         if basis_data:
