@@ -315,25 +315,16 @@ HAL_BERANDA = st.Page(beranda, title="Beranda", icon=":material/home:", default=
 HAL_KERANJANG = st.Page(find_page("10"), title="Keranjang Data", icon=":material/shopping_basket:")
 HAL_TES = st.Page("pages/99_test.py", title="Tes (sementara)", icon=":material/science:")
 
-# Kelompok sumber data di sidebar; tiap kelompok tampil sebagai menu lipat (dropdown).
-GRUP_SIDEBAR = {
-    "Makroekonomi & Keuangan": ["wb", "fred", "bps"],
-    "Perdagangan & Ekonomi Digital": ["comtrade", "dse"],
-    "Pembangunan, Kesehatan & Tata Kelola": ["unsdg", "who", "vdem"],
-}
-
-# Menu bawaan disembunyikan; sidebar dibangun sendiri di bawah agar sumber data bisa dikelompokkan
-# dan Keranjang Data tidak bercampur dengan daftar sumber data.
+# Menu bawaan disembunyikan; sidebar dibangun sendiri di bawah agar sumber data bisa ditaruh
+# dalam satu menu lipat dan Keranjang Data tidak bercampur dengan daftar sumber data.
 pg = st.navigation([HAL_BERANDA, *PAGES.values(), HAL_KERANJANG, HAL_TES], position="hidden")
 
 with st.sidebar:
     st.page_link(HAL_BERANDA)
-    st.caption("SUMBER DATA")
-    for nama_grup, kunci_modul in GRUP_SIDEBAR.items():
-        halaman_grup = [PAGES[k] for k in kunci_modul]
-        with st.expander(nama_grup, expanded=any(h.title == pg.title for h in halaman_grup)):
-            for halaman in halaman_grup:
-                st.page_link(halaman)
+    # Semua sumber data dalam satu menu lipat; otomatis terbuka saat sedang di salah satu modul.
+    with st.expander("Sumber Data", expanded=any(h.title == pg.title for h in PAGES.values())):
+        for halaman in PAGES.values():
+            st.page_link(halaman)
     st.divider()
     st.page_link(HAL_TES)
 
