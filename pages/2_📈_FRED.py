@@ -8,6 +8,7 @@ import streamlit as st
 
 from style_helper import warna
 from sitasi_helper import tampilkan_sitasi
+from keranjang_helper import tombol_tambah
 
 st.set_page_config(page_title="FRED - Portal Data Indonesia", layout="wide")
 st.title("📈 Federal Reserve Economic Data (FRED) - Indonesia")
@@ -270,104 +271,140 @@ if st.button("📊 Ambil Data FRED", type="primary"):
                     kosong += 1
 
             if not records_fred:
-                st.warning("Data observasi tidak ditemukan atau seluruh nilai kosong untuk seri ini.")
-                st.stop()
-
-            df_fred = pd.DataFrame(records_fred)
-            df_fred["Tanggal"] = pd.to_datetime(df_fred["Tanggal"])
-            df_fred = df_fred.sort_values(by="Tanggal", ascending=True).reset_index(drop=True)
-
-            # Agregasi hanya bila dipilih pengguna; tanpa pembulatan, dengan jumlah observasi per periode
-            if resample_pilihan in AGREGASI:
-                aturan, ket_agregasi, akhiran = AGREGASI[resample_pilihan]
-                g = df_fred.set_index("Tanggal")["Nilai"].resample(aturan).agg(["mean", "count"])
-                df_fred = (
-                    g.rename(columns={"mean": "Nilai", "count": "Jumlah Observasi Periode"})
-                    .reset_index()
-                )
+                st.session_state["fred_hasil"] = {"kosong": True}
             else:
-                ket_agregasi, akhiran = "Tanpa agregasi (data asli)", None
+                df_fred = pd.DataFrame(records_fred)
+                df_fred["Tanggal"] = pd.to_datetime(df_fred["Tanggal"])
+                df_fred = df_fred.sort_values(by="Tanggal", ascending=True).reset_index(drop=True)
 
-            df_fred["Agregasi"] = ket_agregasi
-            df_fred["ID Seri"] = series_id
-            df_fred["Judul Seri"] = selected_fred["title"]
-            df_fred["Satuan"] = selected_fred.get("units")
-            df_fred["Frekuensi Asli"] = selected_fred.get("frequency")
+                # Agregasi hanya bila dipilih pengguna; tanpa pembulatan, dengan jumlah observasi per periode
+                if resample_pilihan in AGREGASI:
+                    aturan, ket_agregasi, akhiran = AGREGASI[resample_pilihan]
+                    g = df_fred.set_index("Tanggal")["Nilai"].resample(aturan).agg(["mean", "count"])
+                    df_fred = (
+                        g.rename(columns={"mean": "Nilai", "count": "Jumlah Observasi Periode"})
+                        .reset_index()
+                    )
+                else:
+                    ket_agregasi, akhiran = "Tanpa agregasi (data asli)", None
 
-            satuan = selected_fred.get("units_short") or "Nilai"
-            judul_seri = selected_fred["title"]
-            nama_berkas = f"{series_id}_fred" + (f"_{akhiran}" if akhiran else "")
+                df_fred["Agregasi"] = ket_agregasi
+                df_fred["ID Seri"] = series_id
+                df_fred["Judul Seri"] = selected_fred["title"]
+                df_fred["Satuan"] = selected_fred.get("units")
+                df_fred["Frekuensi Asli"] = selected_fred.get("frequency")
 
-            st.success(f"Berhasil memuat **{len(df_fred)}** observasi dari FRED!")
-            if kosong:
-                st.caption(f"{kosong} observasi bernilai kosong di FRED (tanda '.') tidak ditampilkan.")
-            st.divider()
+                # Lembaga sumber asli dibaca saat penarikan, bukan saat tampilan digambar ulang
+                try:
+                    sumber_fred, galat_sumber = sumber_asli_fred(series_id), None
+                except Exception as e:
+                    sumber_fred, galat_sumber = None, aman(e)
 
-            # Link resmi
-            st.markdown(f"🔗 **Halaman Resmi FRED:** [{judul_seri}](https://fred.stlouisfed.org/series/{series_id})")
-
-            # Tombol Download
-            cf1, cf2 = st.columns(2)
-            cf1.download_button(
-                "📥 Unduh CSV",
-                df_fred.to_csv(index=False).encode("utf-8"),
-                f"{nama_berkas}.csv",
-                "text/csv",
-                on_click="ignore"
-            )
-            buf_fred = io.BytesIO()
-            with pd.ExcelWriter(buf_fred, engine="openpyxl") as writer:
-                df_fred.to_excel(writer, index=False, sheet_name="FRED Data")
-            cf2.download_button(
-                "📊 Unduh Excel (.xlsx)",
-                buf_fred.getvalue(),
-                f"{nama_berkas}.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                on_click="ignore"
-            )
-
-            try:
-                sumber_fred = sumber_asli_fred(series_id)
-            except Exception as e:
-                sumber_fred = None
-                st.caption(f"Sumber asli seri tidak terbaca dari API FRED: {aman(e)}")
-            tampilkan_sitasi(
-                penulis=sumber_fred,
-                judul=judul_seri,
-                kode=series_id,
-                tahun_sumber=selected_fred.get("last_updated"),
-                basis_data="FRED, Federal Reserve Bank of St. Louis",
-                url=f"https://fred.stlouisfed.org/series/{series_id}",
-            )
-
-            # Plotly Interaktif
-            fig = go.Figure()
-            fig.add_trace(go.Scatter(
-                x=df_fred["Tanggal"],
-                y=df_fred["Nilai"],
-                mode="lines+markers",
-                name=judul_seri,
-                line=dict(width=2.5, color=warna(1)),
-                marker=dict(size=5),
-                hovertemplate=f"%{{x|%d %b %Y}}<br>Nilai: %{{y:,}} {satuan}<extra></extra>"
-            ))
-            fig.update_layout(
-                xaxis=dict(title="Tanggal", type="date"),
-                yaxis=dict(title=satuan),
-                hovermode="x unified",
-                margin=dict(l=20, r=20, t=30, b=20)
-            )
-            st.plotly_chart(fig, use_container_width=True)
-
-            with st.expander("📋 Tabel Data Lengkap"):
-                tabel = df_fred.sort_values(by="Tanggal", ascending=False)
-                tampil = pd.DataFrame({
-                    "Tanggal": tabel["Tanggal"].dt.strftime("%Y-%m-%d"),
-                    "Nilai": tabel["Nilai"].map(lambda v: "(kosong)" if pd.isna(v) else repr(float(v))),
-                })
-                if "Jumlah Observasi Periode" in tabel.columns:
-                    tampil["Jumlah Observasi Periode"] = tabel["Jumlah Observasi Periode"]
-                st.dataframe(tampil, use_container_width=True, hide_index=True)
+                st.session_state["fred_hasil"] = {
+                    "kosong": False,
+                    "df": df_fred,
+                    "n_kosong": kosong,
+                    "seri": dict(selected_fred),
+                    "agregasi": ket_agregasi if akhiran else None,
+                    "akhiran": akhiran,
+                    "sumber": sumber_fred,
+                    "galat_sumber": galat_sumber,
+                }
 
         except Exception as e:
+            st.session_state["fred_hasil"] = None
             st.error(f"Gagal mengambil data dari server FRED: {aman(e)}")
+
+hasil = st.session_state.get("fred_hasil")
+
+if hasil:
+    st.divider()
+
+    if hasil["kosong"]:
+        st.warning("Data observasi tidak ditemukan atau seluruh nilai kosong untuk seri ini.")
+    else:
+        df_fred = hasil["df"]
+        seri = hasil["seri"]
+        satuan = seri.get("units_short") or "Nilai"
+        judul_seri = seri["title"]
+        nama_berkas = f"{seri['id']}_fred" + (f"_{hasil['akhiran']}" if hasil["akhiran"] else "")
+
+        st.markdown(f"**Hasil untuk seri `{seri['id']}`:** {judul_seri}")
+        st.success(f"Berhasil memuat **{len(df_fred)}** observasi dari FRED!")
+        if hasil["n_kosong"]:
+            st.caption(f"{hasil['n_kosong']} observasi bernilai kosong di FRED (tanda '.') tidak ditampilkan.")
+
+        # Link resmi
+        st.markdown(f"🔗 **Halaman Resmi FRED:** [{judul_seri}](https://fred.stlouisfed.org/series/{seri['id']})")
+
+        # Tombol Download
+        cf1, cf2 = st.columns(2)
+        cf1.download_button(
+            "📥 Unduh CSV",
+            df_fred.to_csv(index=False).encode("utf-8"),
+            f"{nama_berkas}.csv",
+            "text/csv",
+            on_click="ignore"
+        )
+        buf_fred = io.BytesIO()
+        with pd.ExcelWriter(buf_fred, engine="openpyxl") as writer:
+            df_fred.to_excel(writer, index=False, sheet_name="FRED Data")
+        cf2.download_button(
+            "📊 Unduh Excel (.xlsx)",
+            buf_fred.getvalue(),
+            f"{nama_berkas}.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            on_click="ignore"
+        )
+
+        if hasil["galat_sumber"]:
+            st.caption(f"Sumber asli seri tidak terbaca dari API FRED: {hasil['galat_sumber']}")
+        sitasi_fred = dict(
+            penulis=hasil["sumber"],
+            judul=seri["title"],
+            kode=seri["id"],
+            tahun_sumber=seri.get("last_updated"),
+            basis_data="FRED, Federal Reserve Bank of St. Louis",
+            url=f"https://fred.stlouisfed.org/series/{seri['id']}",
+        )
+        tampilkan_sitasi(**sitasi_fred)
+        # Seri yang diratakan pengguna diberi label frekuensi sendiri agar tidak tercampur dengan data asli
+        frek_keranjang = (
+            f"{hasil['agregasi']} (dari {seri.get('frequency')})" if hasil["agregasi"] else seri.get("frequency") or "-"
+        )
+        tombol_tambah(
+            sumber="FRED", kode=seri["id"], indikator=seri["title"], frekuensi=frek_keranjang,
+            data=pd.DataFrame({
+                "Periode": df_fred["Tanggal"].dt.strftime("%Y-%m-%d"), "Dimensi": "(tidak ada)", "Nilai": df_fred["Nilai"],
+            }),
+            sitasi=sitasi_fred, key="tambah_fred",
+        )
+
+        # Plotly Interaktif
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=df_fred["Tanggal"],
+            y=df_fred["Nilai"],
+            mode="lines+markers",
+            name=judul_seri,
+            line=dict(width=2.5, color=warna(1)),
+            marker=dict(size=5),
+            hovertemplate=f"%{{x|%d %b %Y}}<br>Nilai: %{{y:,}} {satuan}<extra></extra>"
+        ))
+        fig.update_layout(
+            xaxis=dict(title="Tanggal", type="date"),
+            yaxis=dict(title=satuan),
+            hovermode="x unified",
+            margin=dict(l=20, r=20, t=30, b=20)
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        with st.expander("📋 Tabel Data Lengkap"):
+            tabel = df_fred.sort_values(by="Tanggal", ascending=False)
+            tampil = pd.DataFrame({
+                "Tanggal": tabel["Tanggal"].dt.strftime("%Y-%m-%d"),
+                "Nilai": tabel["Nilai"].map(lambda v: "(kosong)" if pd.isna(v) else repr(float(v))),
+            })
+            if "Jumlah Observasi Periode" in tabel.columns:
+                tampil["Jumlah Observasi Periode"] = tabel["Jumlah Observasi Periode"]
+            st.dataframe(tampil, use_container_width=True, hide_index=True)
