@@ -229,3 +229,9 @@ def test_formulir_kontak_gmail_tidak_bisa_disisipi_header():
         at.run()
     surat = _SmtpPalsu.terkirim[0][4]
     assert surat["Bcc"] is None
+
+
+def test_alert_tidak_bergaris_dobel():
+    """Border alert hanya untuk kotak dalam; pembungkus luar (stAlert) ikut diberi = garis dobel."""
+    css = (ROOT / "style_helper.py").read_text(encoding="utf-8")
+    assert '[data-testid="stAlert"],' not in css
