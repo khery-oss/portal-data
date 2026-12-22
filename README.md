@@ -36,12 +36,17 @@ Buat berkas `.streamlit/secrets.toml` (jangan di-commit) atau isi **Secrets** di
 ```toml
 FRED_API_KEY = "..."   # gratis: https://fred.stlouisfed.org/docs/api/api_key.html
 BPS_API_KEY = "..."    # https://webapi.bps.go.id
-FORMSUBMIT_ID = "..."  # opsional: alias acak FormSubmit untuk formulir kontak
+GMAIL_APP_PASSWORD = "..."  # disarankan: formulir kontak dikirim lewat Gmail (App Password 16 huruf)
+GMAIL_ALAMAT = "..."        # opsional: akun Gmail pengirim; bawaan = alamat email di app.py
+FORMSUBMIT_ID = "..."       # hanya dipakai bila GMAIL_APP_PASSWORD kosong
 ```
 
 Tanpa `FRED_API_KEY`/`BPS_API_KEY`, modul FRED dan BPS menampilkan pesan cara mengisinya; modul lain tetap jalan.
-Tanpa `FORMSUBMIT_ID`, formulir kontak mengirim ke alamat email di `app.py`. FormSubmit harus diaktifkan
-sekali lewat email aktivasi yang dikirim ke alamat itu; sebelum diaktifkan, formulir menampilkan pesan gagal.
+
+**Formulir kontak.** Bila `GMAIL_APP_PASSWORD` diisi, pesan dikirim sebagai email lewat Gmail pengembang
+(SMTP `smtp.gmail.com:465`), dengan email pengunjung sebagai Reply-To. App Password dibuat di
+https://myaccount.google.com/apppasswords (butuh Verifikasi 2 Langkah aktif). Bila kosong, formulir memakai
+FormSubmit. Per Desember 2026 FormSubmit tidak menjawab dari Streamlit Cloud (galat `[Timeout]`).
 
 ## Struktur
 
