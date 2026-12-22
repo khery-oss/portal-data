@@ -446,4 +446,4 @@ with st.expander("📋 Tabel Runtun Waktu Lengkap"):
     for kol in tampil.columns:
         if kol != "Tahun":
             tampil[kol] = tampil[kol].map(lambda v: "" if pd.isna(v) else repr(float(v)))
-    st.dataframe(tampil, use_container_width=True, hide_index=True)
+    st.dataframe(tampil, width="stretch", hide_index=True)

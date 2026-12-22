@@ -61,7 +61,7 @@ def tampilkan_grafik(fig: go.Figure) -> None:
             angka = []  # Sumbu bukan angka tahun (tanggal/teks): biarkan apa adanya.
         if angka and max(angka) - min(angka) > BATAS_LABEL_TAHUNAN:
             fig.update_xaxes(tickmode="auto", tickformat="d")
-    st.plotly_chart(fig, use_container_width=True, theme=None)
+    st.plotly_chart(fig, width="stretch", theme=None)
 
 
 def _register_plotly_theme() -> None:

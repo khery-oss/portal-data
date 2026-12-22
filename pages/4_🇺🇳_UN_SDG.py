@@ -577,4 +577,4 @@ if hasil_tarik:
                     )
                     
             with st.expander("📋 Tabel Data Lengkap"):
-                st.dataframe(df_view.sort_values("Tahun", ascending=False), use_container_width=True)
+                st.dataframe(df_view.sort_values("Tahun", ascending=False), width="stretch")

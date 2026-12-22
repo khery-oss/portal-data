@@ -542,4 +542,4 @@ if hasil:
                 tabel = df_view.sort_values(["Kode Tahun (th_id)", "_urut"], ascending=[False, True], kind="stable")
                 tampil = tabel.drop(columns=["_urut", "Indikator", "ID Variabel"]).copy()
                 tampil["Nilai (angka)"] = tampil["Nilai (angka)"].map(lambda v: "" if pd.isna(v) else repr(float(v)))
-                st.dataframe(tampil, use_container_width=True, hide_index=True)
+                st.dataframe(tampil, width="stretch", hide_index=True)
