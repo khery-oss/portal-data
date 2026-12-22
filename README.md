@@ -48,6 +48,13 @@ Tanpa `FRED_API_KEY`/`BPS_API_KEY`, modul FRED dan BPS menampilkan pesan cara me
 https://myaccount.google.com/apppasswords (butuh Verifikasi 2 Langkah aktif). Bila kosong, formulir memakai
 FormSubmit. Per Desember 2026 FormSubmit tidak menjawab dari Streamlit Cloud (galat `[Timeout]`).
 
+### Website tertidur
+
+Streamlit Community Cloud menidurkan aplikasi yang lama tidak dikunjungi. Workflow
+`.github/workflows/bangunkan-app.yml` membuka website tiap 6 jam dan menekan tombol
+"Yes, get this app back up!" bila muncul (`scripts/bangunkan_app.mjs`). Bila gagal, GitHub mengirim email.
+GitHub menonaktifkan jadwal setelah 60 hari tanpa aktivitas di repo; aktifkan lagi di tab Actions.
+
 ## Struktur
 
 ```
