@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from style_helper import pita, warna
+from style_helper import pita, tampilkan_grafik, warna
 from sitasi_helper import (DSP_PENULIS_APA, DSP_PENULIS_BIBTEX, DSP_TAHUN,
                            DSP_VERSI, tampilkan_sitasi)
 from keranjang_helper import tombol_tambah
@@ -308,7 +308,7 @@ with tab_findex:
                         yaxis=dict(title=hasil_fin["nama"]),
                         hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
                     )
-                    st.plotly_chart(fig, use_container_width=True)
+                    tampilkan_grafik(fig)
 
                     with st.expander("📋 Tabel Lengkap"):
                         tabel = df_fin.sort_values("Tahun", ascending=False)
@@ -491,7 +491,7 @@ with tab_dsp:
                     yaxis=dict(title=var_code),
                     hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20)
                 )
-                st.plotly_chart(fig_dsp, use_container_width=True)
+                tampilkan_grafik(fig_dsp)
 
                 # Variabel pendamping lain digambar sendiri-sendiri, tidak digabung ke sumbu skor
                 lain = [c for c in pendamping if c not in (low, high)]
@@ -511,7 +511,7 @@ with tab_dsp:
                                 xaxis=dict(title="Tahun", tickmode="linear"), yaxis=dict(title=c),
                                 margin=dict(l=20, r=20, t=30, b=20)
                             )
-                            st.plotly_chart(fig_c, use_container_width=True)
+                            tampilkan_grafik(fig_c)
 
                 with st.expander("📋 Tabel Data Lengkap"):
                     tabel = df_view.sort_values("year", ascending=False)

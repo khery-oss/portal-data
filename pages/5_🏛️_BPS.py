@@ -11,6 +11,7 @@ import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
+from style_helper import tampilkan_grafik
 
 st.set_page_config(page_title="BPS Explorer - IndoEcon", layout="wide")
 
@@ -516,7 +517,7 @@ if hasil:
                 xaxis=eks, yaxis=dict(title=hasil["judul"]),
                 hovermode="x unified", margin=dict(l=20, r=20, t=30, b=20),
             )
-            st.plotly_chart(fig, use_container_width=True)
+            tampilkan_grafik(fig)
 
             # --- Sumber data: sumber asli diambil dari catatan yang dikirim API ---
             with st.expander("📚 Sumber Data", expanded=False):

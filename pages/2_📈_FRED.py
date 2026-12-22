@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from style_helper import warna
+from style_helper import tampilkan_grafik, warna
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
 
@@ -439,7 +439,7 @@ if hasil:
             hovermode="x unified",
             margin=dict(l=20, r=20, t=30, b=20)
         )
-        st.plotly_chart(fig, use_container_width=True)
+        tampilkan_grafik(fig)
 
         with st.expander("📋 Tabel Data Lengkap"):
             tabel = df_fred.sort_values(by="Tanggal", ascending=False)

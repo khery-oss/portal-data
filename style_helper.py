@@ -39,6 +39,31 @@ def pita(hex_warna: str, alpha: float = 0.15) -> str:
     return f"rgba({r}, {g}, {b}, {alpha})"
 
 
+# Rentang tahun maksimal yang masih ditampilkan satu label per tahun.
+BATAS_LABEL_TAHUNAN = 20
+
+
+def tampilkan_grafik(fig: go.Figure) -> None:
+    """Tampilkan grafik Plotly dengan template tema situs (bukan tema bawaan Streamlit).
+
+    Sumbu x bertipe tahun yang memakai tickmode="linear" menampilkan satu label per tahun.
+    Untuk rentang panjang label itu saling menumpuk, jadi di atas BATAS_LABEL_TAHUNAN tahun
+    jarak label dipilih otomatis oleh Plotly dan ditampilkan sebagai bilangan bulat.
+    """
+    if fig.layout.xaxis.tickmode == "linear" and fig.layout.xaxis.dtick is None:
+        nilai_x = []
+        for jejak in fig.data:
+            if getattr(jejak, "x", None) is not None:
+                nilai_x.extend(jejak.x)
+        try:
+            angka = [float(x) for x in nilai_x if x is not None]
+        except (TypeError, ValueError):
+            angka = []  # Sumbu bukan angka tahun (tanggal/teks): biarkan apa adanya.
+        if angka and max(angka) - min(angka) > BATAS_LABEL_TAHUNAN:
+            fig.update_xaxes(tickmode="auto", tickformat="d")
+    st.plotly_chart(fig, use_container_width=True, theme=None)
+
+
 def _register_plotly_theme() -> None:
     """Mendaftarkan dua template Plotly (gelap dan terang) lalu memilih sesuai tema aktif."""
     def bangun(teks_sumbu, grid, hover_bg, hover_border, hover_teks, warna_garis):
@@ -49,11 +74,11 @@ def _register_plotly_theme() -> None:
                 plot_bgcolor="rgba(0,0,0,0)",
                 colorway=warna_garis,
                 xaxis=dict(
-                    showgrid=True, gridcolor=grid, zeroline=False, showline=False,
+                    showgrid=True, gridcolor=grid, zeroline=False, showline=False, automargin=True,
                     tickfont=dict(family="Geist Mono, monospace", size=11, color=teks_sumbu),
                 ),
                 yaxis=dict(
-                    showgrid=True, gridcolor=grid, zeroline=False, showline=False,
+                    showgrid=True, gridcolor=grid, zeroline=False, showline=False, automargin=True,
                     tickfont=dict(family="Geist Mono, monospace", size=11, color=teks_sumbu),
                 ),
                 hoverlabel=dict(
