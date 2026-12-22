@@ -63,6 +63,14 @@ pemberitahuan berisi tanggal salinannya. Kunci API tidak ikut tersimpan. Disk St
 tidak permanen: salinan hilang saat aplikasi dinyalakan ulang, jadi fitur ini menolong saat
 gangguan singkat, bukan sebagai arsip.
 
+### Cek kesehatan sumber data
+
+Workflow `.github/workflows/cek-sumber-data.yml` (tiap Senin, manual, dan saat kode API berubah)
+menjalankan `scripts/cek_sumber_data.py`: membuka setiap halaman modul API dan menarik satu seri data
+Indonesia dari setiap sumber. Hasilnya berupa tabel di ringkasan run; bila ada yang gagal, GitHub
+mengirim email. Untuk FRED dan BPS, isi secret `FRED_API_KEY` dan `BPS_API_KEY` di
+Settings → Secrets and variables → Actions; tanpa itu, keduanya dilewati.
+
 ## Struktur
 
 ```

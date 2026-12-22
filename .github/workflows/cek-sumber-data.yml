@@ -1,0 +1,37 @@
+# Cek kesehatan sumber data: apakah setiap modul API masih bisa memuat data sungguhan.
+# Berjalan tiap Senin, bisa dijalankan manual, dan otomatis saat kode pengambilan data berubah.
+# Hasilnya ada di ringkasan run (tabel per sumber). Bila ada yang gagal, GitHub mengirim email.
+# FRED dan BPS butuh secret FRED_API_KEY dan BPS_API_KEY (Settings > Secrets and variables > Actions);
+# tanpa itu, cek keduanya dilewati.
+name: Cek sumber data
+
+on:
+  schedule:
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "api_helper.py"
+      - "pages/**"
+      - "scripts/cek_sumber_data.py"
+      - ".github/workflows/cek-sumber-data.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Cek setiap sumber data
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          BPS_API_KEY: ${{ secrets.BPS_API_KEY }}
+        run: python scripts/cek_sumber_data.py
