@@ -1,0 +1,30 @@
+# Membangunkan website di Streamlit Community Cloud agar pengunjung tidak menunggu.
+# Streamlit menidurkan aplikasi yang lama tidak dikunjungi; jadwal ini membukanya tiap 6 jam
+# dan menekan tombol "Yes, get this app back up!" bila muncul.
+# Catatan: GitHub menonaktifkan jadwal setelah 60 hari tanpa aktivitas di repo;
+# aktifkan lagi di tab Actions > Bangunkan website > Enable workflow.
+name: Bangunkan website
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bangunkan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pasang browser
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+      - name: Buka website dan bangunkan bila tidur
+        run: node scripts/bangunkan_app.mjs
