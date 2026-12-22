@@ -1,1 +1,86 @@
-# portal-data
+# IE IndoEcon Explorer
+
+Portal data publik untuk riset ekonomi dan kelembagaan Indonesia, dibangun dengan [Streamlit](https://streamlit.io).
+Data diambil langsung dari API lembaga resmi, atau dari arsip lokal untuk dataset besar, lalu ditampilkan
+sebagai grafik, tabel, sitasi APA/BibTeX, dan dapat diunduh (CSV/Excel) atau dikumpulkan di Keranjang Data.
+
+## Modul
+
+| Modul | Sumber | Cara ambil data |
+|---|---|---|
+| World Bank (WDI) | World Development Indicators API | API langsung |
+| FRED | Federal Reserve Bank of St. Louis | API, butuh `FRED_API_KEY` |
+| UN SDG | UN Statistics Division SDG API | API langsung |
+| BPS | Badan Pusat Statistik Web API | API, butuh `BPS_API_KEY` |
+| WHO | Global Health Observatory (GHO) OData API | API langsung |
+| V-Dem | Varieties of Democracy | Berkas lokal `vdem_data_IDN.csv` + `vdem_codebook.csv` |
+| Digital Society & Economy | Global Findex, DSP, UNCTAD | Berkas lokal di `data/` + API World Bank |
+| Comtrade | UN Comtrade API | API langsung |
+| Keranjang Data | Gabungan seri dari modul mana pun | Disimpan per sesi pengguna |
+
+## Menjalankan di komputer sendiri
+
+Butuh Python 3.11 atau lebih baru.
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+Aplikasi terbuka di http://localhost:8501.
+
+### Kunci API (secrets)
+
+Buat berkas `.streamlit/secrets.toml` (jangan di-commit) atau isi **Secrets** di Streamlit Cloud:
+
+```toml
+FRED_API_KEY = "..."   # gratis: https://fred.stlouisfed.org/docs/api/api_key.html
+BPS_API_KEY = "..."    # https://webapi.bps.go.id
+FORMSUBMIT_ID = "..."  # opsional: alias acak FormSubmit untuk formulir kontak
+```
+
+Tanpa `FRED_API_KEY`/`BPS_API_KEY`, modul FRED dan BPS menampilkan pesan cara mengisinya; modul lain tetap jalan.
+Tanpa `FORMSUBMIT_ID`, formulir kontak mengirim ke alamat email di `app.py`. FormSubmit harus diaktifkan
+sekali lewat email aktivasi yang dikirim ke alamat itu; sebelum diaktifkan, formulir menampilkan pesan gagal.
+
+## Struktur
+
+```
+app.py                  Beranda, formulir kontak, navigasi (sidebar + tombol Keranjang)
+pages/N_*.py            Satu berkas per modul; nomor awalan dipakai app.py untuk mencarinya
+style_helper.py         CSS tema, template Plotly, palet warna, tampilkan_grafik()
+sitasi_helper.py        Pembuat sitasi APA 7 dan BibTeX
+keranjang_helper.py     Tombol "Tambah ke keranjang" dan penyimpanan isi keranjang
+.streamlit/config.toml  Warna tema (latar, kartu, border, sidebar)
+data/, vdem_*.csv       Arsip data lokal
+tests/                  Tes otomatis
+```
+
+## Tampilan
+
+- **Warna latar, kartu, border, dan sidebar** diatur di `.streamlit/config.toml`, bukan di CSS.
+  Streamlit tidak menyediakan variabel CSS warna tema (`--text-color` dan sejenisnya), jadi aturan CSS yang
+  memakainya tidak berlaku. Untuk warna yang harus ikut terang/gelap di CSS, pakai `currentColor`.
+- **Grafik** ditampilkan lewat `style_helper.tampilkan_grafik(fig)`, bukan `st.plotly_chart` langsung,
+  agar memakai template tema situs dan sumbu tahun panjang tetap terbaca.
+
+## Menambah modul baru
+
+1. Buat `pages/<nomor>_<Nama>.py`, misalnya `pages/11_IMF.py`.
+2. Daftarkan di `app.py`: tambah entri di `PAGES` (`find_page("11")`) dan kartu di `MODUL_INFO`
+   dengan `key` yang sama. Menu Sumber Data di sidebar otomatis ikut.
+3. Tampilkan grafik dengan `tampilkan_grafik(fig)`; tambahkan `tombol_tambah(...)` dan
+   `tampilkan_sitasi(...)` bila perlu.
+
+## Tes otomatis
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Tes berjalan tanpa internet. Yang dicek: Beranda dan halaman Keranjang terbuka tanpa error, menu tidak memuat
+halaman tes, angka di tombol Keranjang, halaman V-Dem (data lokal), formulir kontak hanya menyatakan sukses
+bila FormSubmit mengonfirmasi, aturan sumbu tahun pada grafik, dan CSS tidak memakai variabel tema yang tidak ada.
+Modul yang mengambil data dari API tidak dites di sini.
+Tes juga dijalankan otomatis oleh GitHub Actions setiap ada push atau Pull Request.

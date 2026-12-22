@@ -1,0 +1,137 @@
+"""Tes otomatis tanpa internet: Beranda, navigasi, keranjang, formulir kontak, dan grafik.
+
+Jalankan dari folder utama repo:  python -m pytest -q
+"""
+from pathlib import Path
+from unittest import mock
+
+import plotly.graph_objects as go
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import style_helper
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = str(ROOT / "app.py")
+
+
+def label_tautan(at: AppTest) -> list:
+    """Semua label st.page_link yang tergambar (sidebar maupun halaman)."""
+    hasil = []
+
+    def jelajah(node):
+        if getattr(node, "type", "") == "page_link":
+            hasil.append(node.proto.label)
+        anak = getattr(node, "children", None)
+        if isinstance(anak, dict):
+            for c in anak.values():
+                jelajah(c)
+
+    jelajah(at._tree)
+    return hasil
+
+
+def jalankan(**state) -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=60)
+    for k, v in state.items():
+        at.session_state[k] = v
+    return at.run()
+
+
+def test_beranda_tampil_tanpa_error():
+    at = jalankan()
+    assert not at.exception
+    label = label_tautan(at)
+    for modul in ["World Bank", "FRED", "UN SDG", "BPS", "WHO", "V-Dem", "Digital Society & Economy", "Comtrade"]:
+        assert modul in label
+    assert "Keranjang (0)" in label
+    assert not any("Tes" in x for x in label), "Halaman tes tidak boleh muncul di menu"
+
+
+def test_angka_keranjang_mengikuti_isi():
+    at = jalankan(keranjang_data={"a": {}, "b": {}})
+    assert "Keranjang (2)" in label_tautan(at)
+
+
+def test_halaman_keranjang_kosong():
+    at = jalankan()
+    at.switch_page("pages/10_Keranjang_Data.py").run()
+    assert not at.exception
+    assert any("kosong" in i.value for i in at.info)
+
+
+def test_halaman_vdem_data_lokal():
+    at = jalankan()
+    at.switch_page("pages/7_🗳️_V-Dem.py").run(timeout=120)
+    assert not at.exception
+
+
+class _Jawaban:
+    def __init__(self, isi):
+        self._isi = isi
+        self.status_code = 200
+
+    def json(self):
+        return self._isi
+
+
+def _isi_dan_kirim(at: AppTest) -> AppTest:
+    at.text_input[0].input("Budi")
+    at.text_input[1].input("budi@ui.ac.id")
+    at.text_area[0].input("Data inflasi tidak muncul.")
+    at.get("form_submit_button")[0].click()
+    return at.run()
+
+
+@pytest.mark.parametrize(
+    "isi, harus_sukses",
+    [({"success": "true"}, True), ({"success": "false", "message": "This form needs Activation"}, False)],
+)
+def test_formulir_kontak_hanya_sukses_bila_server_konfirmasi(isi, harus_sukses):
+    with mock.patch("requests.post", return_value=_Jawaban(isi)) as kirim:
+        at = _isi_dan_kirim(jalankan())
+    assert kirim.call_count == 1
+    assert "formsubmit.co/ajax/" in kirim.call_args.args[0]
+    assert bool(at.success) is harus_sukses
+    if not harus_sukses:
+        assert any("Activation" in w.value for w in at.warning)
+
+
+def test_formulir_kontak_menolak_email_tidak_valid():
+    with mock.patch("requests.post") as kirim:
+        at = jalankan()
+        at.text_input[0].input("Budi")
+        at.text_input[1].input("bukan-email")
+        at.text_area[0].input("Pesan")
+        at.get("form_submit_button")[0].click()
+        at.run()
+    assert kirim.call_count == 0
+    assert at.error
+
+
+def _sumbu(x, linear=True):
+    fig = go.Figure(go.Scatter(x=x, y=[1] * len(x)))
+    if linear:
+        fig.update_layout(xaxis=dict(tickmode="linear"))
+    with mock.patch.object(style_helper.st, "plotly_chart") as tampil:
+        style_helper.tampilkan_grafik(fig)
+    assert tampil.call_args.kwargs.get("theme") is None, "Grafik harus memakai template tema situs"
+    return fig.layout.xaxis.tickmode, fig.layout.xaxis.tickformat
+
+
+def test_sumbu_tahun_pendek_tetap_per_tahun():
+    assert _sumbu(list(range(2015, 2025))) == ("linear", None)
+
+
+def test_sumbu_tahun_panjang_label_otomatis():
+    assert _sumbu(list(range(1789, 2026))) == ("auto", "d")
+
+
+def test_sumbu_teks_tidak_diubah():
+    assert _sumbu(["2024-Q1", "2024-Q2"]) == ("linear", None)
+
+
+def test_css_tidak_memakai_variabel_tema_yang_tidak_ada():
+    # Streamlit tidak mendefinisikan --text-color dkk.; aturan yang memakainya diam-diam tidak berlaku.
+    teks = (ROOT / "style_helper.py").read_text(encoding="utf-8")
+    assert "var(--" not in teks

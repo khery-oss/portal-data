@@ -119,6 +119,9 @@ def apply_custom_theme() -> None:
     st.markdown(
         """
         <style>
+        /* Catatan: Streamlit TIDAK menyediakan variabel CSS warna tema (mis. --text-color).
+           Warna latar/border tema diatur di .streamlit/config.toml. Di sini warna yang harus
+           ikut terang/gelap memakai currentColor (= warna teks yang sedang berlaku). */
         /* 1. Ruang Kontainer Utama Rapat & Aman dari Header Atas Streamlit */
         .block-container {
             padding-top: 4rem !important;
@@ -137,7 +140,7 @@ def apply_custom_theme() -> None:
 
         h1, h2, h3 {
             font-family: 'Geist', sans-serif !important;
-            color: var(--text-color) !important;
+            color: currentColor !important;
             letter-spacing: -0.025em;
             font-weight: 700 !important;
         }
@@ -166,7 +169,7 @@ def apply_custom_theme() -> None:
         .stMarkdown p, .stMarkdown li {
             font-size: 0.875rem !important;
             line-height: 1.5;
-            color: color-mix(in srgb, var(--text-color) 82%, transparent);
+            color: color-mix(in srgb, currentColor 82%, transparent);
         }
 
         [data-testid="stWidgetLabel"] p {
@@ -182,8 +185,7 @@ def apply_custom_theme() -> None:
 
         /* 3. Sidebar Compact & Adaptif */
         [data-testid="stSidebar"] {
-            background-color: var(--secondary-background-color) !important;
-            border-right: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent);
+            border-right: 1px solid color-mix(in srgb, currentColor 14%, transparent);
         }
 
         [data-testid="stSidebarNavLink"] {
@@ -195,8 +197,7 @@ def apply_custom_theme() -> None:
         /* 4. Kotak Input & Dropdown Ramping */
         div[data-baseweb="input"] > div,
         div[data-baseweb="select"] > div {
-            background-color: var(--secondary-background-color) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent) !important;
+            border: 1px solid color-mix(in srgb, currentColor 18%, transparent) !important;
             border-radius: 6px !important;
             min-height: 36px !important;
             font-size: 0.85rem !important;
@@ -208,7 +209,7 @@ def apply_custom_theme() -> None:
             border-radius: 6px !important;
             padding-top: 0.45rem !important;
             padding-bottom: 0.45rem !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent);
+            border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
         }
 
         [data-testid="stAlert"] p,
@@ -219,8 +220,7 @@ def apply_custom_theme() -> None:
 
         /* 6. Expander Ramping */
         [data-testid="stExpander"] {
-            background-color: var(--secondary-background-color) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent) !important;
+            /* Border luar memakai border bawaan expander (theme.borderColor) agar tidak dobel. */
             border-radius: 6px !important;
         }
 
@@ -267,28 +267,26 @@ def apply_custom_theme() -> None:
             font-size: 0.75rem;
             letter-spacing: 0.02em;
             text-transform: uppercase;
-            color: color-mix(in srgb, var(--text-color) 62%, transparent);
+            color: color-mix(in srgb, currentColor 62%, transparent);
             margin-bottom: 0.2rem;
         }
 
         /* 9. Struktur Editorial Beranda (Garis Aksen Kiri + Pertahankan Glow Hijau Integritas) */
         /* A. Pedoman Penggunaan Akademis (Aksen Kiri Biru, Tanpa Glow) */
         .st-key-pedoman_neon [data-testid="stExpander"] {
-            border: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent) !important;
             border-left: 3px solid #3B82F6 !important;
             box-shadow: none !important;
         }
 
         .st-key-pedoman_neon [data-testid="stExpander"] summary,
         .st-key-pedoman_neon [data-testid="stExpander"] summary p {
-            color: var(--text-color) !important;
+            color: currentColor !important;
             font-weight: 600 !important;
         }
 
         /* B. Prinsip Integritas & Transparansi Data (Aksen Kiri Hijau, Tanpa Glow) */
         .st-key-integritas_neon {
-            background-color: var(--secondary-background-color) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent) !important;
+            border: 1px solid color-mix(in srgb, currentColor 14%, transparent) !important;
             border-left: 3px solid #22C55E !important;
             border-radius: 8px !important;
             padding: 1.1rem 1.25rem !important;
@@ -296,13 +294,12 @@ def apply_custom_theme() -> None:
         }
         .st-key-integritas_neon h3 {
             /* Hijau dicampur warna teks agar tetap terbaca pada mode terang maupun gelap */
-            color: color-mix(in srgb, #22C55E 72%, var(--text-color)) !important;
+            color: color-mix(in srgb, #22C55E 72%, currentColor) !important;
         }
 
         /* C. Kotak Saran (Aksen Kiri Biru, Tanpa Glow) */
         .st-key-saran_neon {
-            background-color: var(--secondary-background-color) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent) !important;
+            border: 1px solid color-mix(in srgb, currentColor 14%, transparent) !important;
             border-left: 3px solid #3B82F6 !important;
             border-radius: 8px !important;
             padding: 1.1rem 1.25rem !important;
@@ -323,7 +320,7 @@ def apply_custom_theme() -> None:
         [class*="st-key-card_"] [data-testid="stPageLink-NavLink"] p,
         [class*="st-key-card_"] [data-testid="stPageLink-NavLink"] span {
             /* Biru dicampur warna teks agar kontras pada mode terang maupun gelap */
-            color: color-mix(in srgb, #38BDF8 70%, var(--text-color)) !important;
+            color: color-mix(in srgb, #38BDF8 70%, currentColor) !important;
             font-weight: 500 !important;
         }
         /* 11. Tombol Keranjang Data melayang di kanan atas (di bawah header Streamlit) */
@@ -334,11 +331,13 @@ def apply_custom_theme() -> None:
             z-index: 999;
             width: auto !important;
             border-radius: 999px;
-            background-color: var(--secondary-background-color, #131B26);
         }
 
         .st-key-keranjang_melayang [data-testid="stPageLink-NavLink"] {
-            background-color: var(--secondary-background-color, #131B26) !important;
+            /* Latar tembus pandang + blur: ikut terang/gelap tanpa warna tetap */
+            background-color: color-mix(in srgb, currentColor 10%, transparent) !important;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border: 1px solid color-mix(in srgb, #3B82F6 55%, transparent) !important;
             border-radius: 999px !important;
             padding: 0.3rem 0.9rem !important;
