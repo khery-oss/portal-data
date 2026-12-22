@@ -6,12 +6,12 @@ import time
 
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
 from style_helper import tampilkan_grafik
+from api_helper import get_dengan_retry as _get_api
 
 st.set_page_config(page_title="BPS Explorer - IndoEcon", layout="wide")
 
@@ -21,10 +21,6 @@ st.markdown(
     "secara *real-time* (*100% Live API*). Katalog, angka, satuan, dan sumber seluruhnya berasal dari API, "
     "tanpa pembulatan dan tanpa pembatasan tahun."
 )
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-}
 
 # =============================================================================
 # API KEY — dengan pesan ramah jika key tidak ada
@@ -57,46 +53,33 @@ def aman(teks) -> str:
     return str(teks).replace(BPS_API_KEY, "***")
 
 
+def _tunggu_429_bps(r) -> float:
+    """BPS memberi lama tunggu (detik) di field retry_after saat HTTP 429."""
+    try:
+        js = r.json()
+    except ValueError:
+        js = None
+    return (float(js.get("retry_after") or 60) if isinstance(js, dict) else 60.0) + 1
+
+
 def bps_get(**params) -> dict:
     """GET ke BPS WebAPI. Kunci dikirim lewat params; pesan error tidak memuat URL.
     Mengulang untuk timeout, koneksi putus, HTTP 5xx, dan menunggu retry_after saat HTTP 429."""
     p = {"key": BPS_API_KEY, **params}
-    percobaan, n429 = 0, 0
-    while True:
-        try:
-            r = requests.get(BASE, params=p, headers=HEADERS, timeout=BATAS_WAKTU)
-        except requests.RequestException as e:
-            percobaan += 1
-            if percobaan >= MAX_RETRY:
-                raise RuntimeError(
-                    f"[Jaringan] Server BPS tidak merespons setelah {MAX_RETRY} percobaan ({type(e).__name__}). "
-                    "Coba lagi beberapa saat."
-                )
-            time.sleep(2 * percobaan)
-            continue
-        try:
-            js = r.json()
-        except ValueError:
-            js = None
-        if r.status_code == 429:
-            n429 += 1
-            if n429 >= MAKS_429:
-                raise RuntimeError("[BPS 429] Batas laju API BPS tercapai berulang kali. Coba lagi beberapa menit lagi.")
-            tunggu = float(js.get("retry_after") or 60) if isinstance(js, dict) else 60.0
-            time.sleep(tunggu + 1)
-            continue
-        if r.status_code >= 500:
-            percobaan += 1
-            if percobaan >= MAX_RETRY:
-                raise RuntimeError(f"[HTTP {r.status_code}] Server BPS gagal merespons setelah {MAX_RETRY} percobaan.")
-            time.sleep(2 * percobaan)
-            continue
-        if not isinstance(js, dict):
-            raise RuntimeError(f"[Format] HTTP {r.status_code}, respons bukan JSON yang dikenali.")
-        if r.status_code != 200 or str(js.get("status", "")).lower() == "error":
-            raise RuntimeError(f"[BPS {r.status_code}] {aman(js.get('message') or 'Permintaan ditolak.')}")
-        time.sleep(JEDA_DETIK)
-        return js
+    r = _get_api(
+        BASE, nama_sumber="BPS", params=p, timeout=BATAS_WAKTU, maks_percobaan=MAX_RETRY,
+        tunggu_429=_tunggu_429_bps, maks_429=MAKS_429,
+    )
+    try:
+        js = r.json()
+    except ValueError:
+        js = None
+    if not isinstance(js, dict):
+        raise RuntimeError(f"[Format] HTTP {r.status_code}, respons bukan JSON yang dikenali.")
+    if r.status_code != 200 or str(js.get("status", "")).lower() == "error":
+        raise RuntimeError(f"[BPS {r.status_code}] {aman(js.get('message') or 'Permintaan ditolak.')}")
+    time.sleep(JEDA_DETIK)
+    return js
 
 
 def semua_halaman(**params) -> list:

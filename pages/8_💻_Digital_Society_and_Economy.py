@@ -1,16 +1,15 @@
 import io
 import os
-import time
 
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
 from style_helper import pita, tampilkan_grafik, warna
 from sitasi_helper import (DSP_PENULIS_APA, DSP_PENULIS_BIBTEX, DSP_TAHUN,
                            DSP_VERSI, tampilkan_sitasi)
 from keranjang_helper import tombol_tambah
+from api_helper import get_dengan_retry as _get_api
 
 st.set_page_config(
     page_title="Digital Society & Economy - IE IndoEcon Explorer",
@@ -25,9 +24,6 @@ st.markdown(
     "tersedia di modul **World Bank** melalui topik cepat *Digital & ICT*."
 )
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-}
 MAX_RETRY = 3
 BATAS_WAKTU = 45  # detik per percobaan
 
@@ -35,30 +31,9 @@ BATAS_WAKTU = 45  # detik per percobaan
 # =============================================================================
 # LAPISAN API (World Bank Findex)
 # =============================================================================
-def get_dengan_retry(url: str) -> requests.Response:
-    """GET dengan pengulangan otomatis untuk timeout, koneksi putus, HTTP 429, dan HTTP 5xx.
-    Jeda antar percobaan 2 lalu 4 detik. Gagal di percobaan terakhir = exception (tidak ikut di-cache)."""
-    for percobaan in range(MAX_RETRY):
-        terakhir = percobaan == MAX_RETRY - 1
-        try:
-            r = requests.get(url, headers=HEADERS, timeout=BATAS_WAKTU)
-        except requests.RequestException as e:
-            if terakhir:
-                raise RuntimeError(
-                    f"Server World Bank tidak merespons setelah {MAX_RETRY} percobaan ({type(e).__name__}). "
-                    "Server mungkin sedang lambat, coba lagi beberapa saat."
-                )
-            time.sleep(2 * (percobaan + 1))
-            continue
-        if r.status_code == 429 or r.status_code >= 500:
-            if terakhir:
-                raise RuntimeError(
-                    f"Server World Bank menolak atau gagal merespons (HTTP {r.status_code}) "
-                    f"setelah {MAX_RETRY} percobaan. Coba lagi beberapa saat."
-                )
-            time.sleep(2 * (percobaan + 1))
-            continue
-        return r
+def get_dengan_retry(url: str):
+    """GET dengan pengulangan otomatis (lihat api_helper). Gagal = exception (tidak ikut di-cache)."""
+    return _get_api(url, nama_sumber="World Bank", timeout=BATAS_WAKTU, maks_percobaan=MAX_RETRY)
 
 
 @st.cache_data(ttl=86400, show_spinner=False)

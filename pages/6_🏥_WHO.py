@@ -1,14 +1,13 @@
 import io
-import time
 
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
 from style_helper import tampilkan_grafik
+from api_helper import get_dengan_retry as _get_api
 
 st.set_page_config(page_title="WHO Explorer - IndoEcon", layout="wide")
 
@@ -19,10 +18,6 @@ st.markdown(
     "Katalog indikator, angka, dan rentang ketidakpastian seluruhnya berasal dari API, "
     "tanpa pembulatan dan tanpa pembatasan tahun."
 )
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-}
 
 BASE = "https://ghoapi.azureedge.net/api"
 MAX_RETRY = 3
@@ -39,30 +34,9 @@ KOLOM_WHO = [
 # =============================================================================
 # 1. LAPISAN API
 # =============================================================================
-def get_dengan_retry(url: str, params: dict = None) -> requests.Response:
-    """GET dengan pengulangan otomatis untuk timeout, koneksi putus, HTTP 429, dan HTTP 5xx.
-    Jeda antar percobaan 2 lalu 4 detik. Gagal di percobaan terakhir = exception (tidak ikut di-cache)."""
-    for percobaan in range(MAX_RETRY):
-        terakhir = percobaan == MAX_RETRY - 1
-        try:
-            r = requests.get(url, params=params, headers=HEADERS, timeout=BATAS_WAKTU)
-        except requests.RequestException as e:
-            if terakhir:
-                raise RuntimeError(
-                    f"Server WHO tidak merespons setelah {MAX_RETRY} percobaan ({type(e).__name__}). "
-                    "Server mungkin sedang lambat, coba lagi beberapa saat."
-                )
-            time.sleep(2 * (percobaan + 1))
-            continue
-        if r.status_code == 429 or r.status_code >= 500:
-            if terakhir:
-                raise RuntimeError(
-                    f"Server WHO menolak atau gagal merespons (HTTP {r.status_code}) "
-                    f"setelah {MAX_RETRY} percobaan. Coba lagi beberapa saat."
-                )
-            time.sleep(2 * (percobaan + 1))
-            continue
-        return r
+def get_dengan_retry(url: str, params: dict = None):
+    """GET dengan pengulangan otomatis (lihat api_helper). Gagal = exception (tidak ikut di-cache)."""
+    return _get_api(url, nama_sumber="WHO", params=params, timeout=BATAS_WAKTU, maks_percobaan=MAX_RETRY)
 
 
 def ambil_semua(url: str, params: dict = None) -> list:

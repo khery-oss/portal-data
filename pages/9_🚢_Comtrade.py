@@ -5,12 +5,12 @@ import time
 from urllib.parse import urlencode
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
 from style_helper import tampilkan_grafik
+from api_helper import get_dengan_retry as _get_api
 
 st.set_page_config(page_title="Perdagangan Internasional - Indonesia", layout="wide")
 
@@ -20,10 +20,6 @@ st.markdown(
     "secara *real-time* (*100% Live API*). Data ditampilkan apa adanya dari sumber, "
     "tanpa pembulatan, rata-rata, atau penyambungan klasifikasi otomatis."
 )
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-}
 
 BASE = "https://comtradeapi.un.org/public/v1/preview/C/A"
 HS_REF_URL = "https://comtradeapi.un.org/files/v1/app/reference/HS.json"
@@ -49,16 +45,19 @@ KOLOM_SUMBER = [
 # =============================================================================
 # 1. LAPISAN API
 # =============================================================================
-def _get_dengan_retry(url: str) -> requests.Response:
-    """GET dengan retry otomatis saat rate limit (HTTP 429)."""
-    for _ in range(MAX_RETRY):
-        r = requests.get(url, headers=HEADERS, timeout=60)
-        if r.status_code == 429:
-            m = re.search(r"in (\d+) second", r.text)
-            time.sleep(int(m.group(1)) + 1 if m else 4)
-            continue
-        return r
-    raise RuntimeError("Rate limit Comtrade (HTTP 429) tidak reda setelah beberapa percobaan.")
+def _tunggu_429_comtrade(r) -> float:
+    """Comtrade menyebut lama tunggu di teks pesan ("... in N seconds") saat HTTP 429."""
+    m = re.search(r"in (\d+) second", r.text)
+    return int(m.group(1)) + 1 if m else 4
+
+
+def _get_dengan_retry(url: str):
+    """GET dengan pengulangan otomatis (lihat api_helper): galat jaringan, HTTP 5xx, dan
+    HTTP 429 dengan menunggu sesuai permintaan server."""
+    return _get_api(
+        url, nama_sumber="UN Comtrade", timeout=60,
+        tunggu_429=_tunggu_429_comtrade, maks_429=MAX_RETRY,
+    )
 
 
 @st.cache_data(ttl=86400, show_spinner=False)

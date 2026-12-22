@@ -3,12 +3,12 @@ import time
 
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
 from style_helper import tampilkan_grafik
+from api_helper import get_dengan_retry as _get_api
 
 st.set_page_config(page_title="UN SDG Data Explorer - Indonesia", layout="wide")
 
@@ -56,26 +56,13 @@ KETERANGAN_NATURE = {
 # =============================================================================
 def _get_json(url: str, timeout: int = 180):
     """GET dengan retry. Galat dibedakan: [Jaringan], [HTTP n], [Format]."""
-    for percobaan in range(MAX_RETRY):
-        terakhir = percobaan == MAX_RETRY - 1
-        try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout)
-        except requests.RequestException as e:
-            if terakhir:
-                raise RuntimeError(f"[Jaringan] {type(e).__name__}: {e}")
-            time.sleep(2 * (percobaan + 1))
-            continue
-        if r.status_code == 429 or r.status_code >= 500:
-            if terakhir:
-                raise RuntimeError(f"[HTTP {r.status_code}] {r.text[:150]}")
-            time.sleep(2 * (percobaan + 1))
-            continue
-        if r.status_code != 200:
-            raise RuntimeError(f"[HTTP {r.status_code}] {r.text[:150]}")
-        try:
-            return r.json()
-        except ValueError:
-            raise RuntimeError("[Format] Respons server bukan JSON.")
+    r = _get_api(url, nama_sumber="UN SDG", headers=HEADERS, timeout=timeout, maks_percobaan=MAX_RETRY)
+    if r.status_code != 200:
+        raise RuntimeError(f"[HTTP {r.status_code}] {r.text[:150]}")
+    try:
+        return r.json()
+    except ValueError:
+        raise RuntimeError("[Format] Respons server bukan JSON.")
 
 
 def _unik(daftar) -> list:
