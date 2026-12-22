@@ -7,6 +7,7 @@ from unittest import mock
 
 import plotly.graph_objects as go
 import pytest
+import requests
 from streamlit.testing.v1 import AppTest
 
 import style_helper
@@ -143,3 +144,18 @@ def test_tidak_memakai_opsi_usang_use_container_width():
     berkas = [ROOT / "app.py", ROOT / "style_helper.py", *sorted((ROOT / "pages").glob("*.py"))]
     pemakai = [b.name for b in berkas if "use_container_width" in b.read_text(encoding="utf-8")]
     assert not pemakai, pemakai
+
+
+@pytest.mark.parametrize(
+    "galat, kata",
+    [
+        (requests.Timeout(), "[Timeout]"),
+        (requests.ConnectionError(), "[ConnectionError]"),
+        (requests.exceptions.SSLError(), "[SSLError]"),
+    ],
+)
+def test_formulir_kontak_menyebut_jenis_galat_jaringan(galat, kata):
+    with mock.patch("requests.post", side_effect=galat):
+        at = _isi_dan_kirim(jalankan())
+    assert not at.success
+    assert any(kata in w.value for w in at.warning), [w.value for w in at.warning]
