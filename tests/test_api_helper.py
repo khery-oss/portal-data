@@ -99,3 +99,60 @@ def test_modul_api_tidak_crash_saat_server_mati(halaman):
     pesan = " ".join(str(x.value) for x in [*at.error, *at.warning, *at.info])
     assert "[Jaringan]" in pesan or "tidak merespons" in pesan, pesan[:300]
     assert "kunci-palsu" not in pesan
+
+
+# ---------------------------------------------------------------- salinan cadangan
+
+class _RIsi(_R):
+    def __init__(self, status, isi_bytes):
+        super().__init__(status, isi_bytes.decode())
+        self.content = isi_bytes
+        self.encoding = "utf-8"
+
+
+def _get(jawaban, params=None):
+    with mock.patch.object(api_helper.requests, "get", side_effect=jawaban), \
+            mock.patch.object(api_helper.time, "sleep"):
+        try:
+            return api_helper.get_dengan_retry("https://contoh.org/data", nama_sumber="Contoh", params=params)
+        except RuntimeError as e:
+            return e
+
+
+def test_salinan_dipakai_saat_server_mati():
+    _get([_RIsi(200, b'{"nilai": 42}')], params={"api_key": "RAHASIA-1", "seri": "GDP"})
+    hasil = _get([requests.ConnectionError()] * 3, params={"api_key": "RAHASIA-2", "seri": "GDP"})
+    assert not isinstance(hasil, Exception)
+    assert hasil.status_code == 200 and hasil.json() == {"nilai": 42}
+    assert "Contoh" in api_helper.pemakaian_cadangan_terkini()
+
+
+def test_salinan_tidak_memuat_kunci_api():
+    _get([_RIsi(200, b"{}")], params={"api_key": "RAHASIA-1", "key": "RAHASIA-3", "seri": "GDP"})
+    for f in api_helper.FOLDER_CADANGAN.iterdir():
+        assert "RAHASIA" not in f.name and b"RAHASIA" not in f.read_bytes()
+
+
+def test_salinan_hanya_untuk_permintaan_yang_sama():
+    _get([_RIsi(200, b"{}")], params={"seri": "GDP"})
+    hasil = _get([requests.ConnectionError()] * 3, params={"seri": "INFLASI"})
+    assert isinstance(hasil, RuntimeError) and api_helper.pemakaian_cadangan_terkini() == {}
+
+
+def test_jawaban_gagal_tidak_disimpan():
+    _get([_RIsi(404, b"tidak ada")])
+    assert isinstance(_get([requests.ConnectionError()] * 3), RuntimeError)
+
+
+def test_pemberitahuan_salinan_tampil_di_halaman():
+    import time as _t
+
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+    api_helper.PEMAKAIAN_CADANGAN["World Bank"] = (_t.time(), _t.time() - 3600)
+    at.run()
+    assert any("World Bank" in w.value and "salinan" in w.value for w in at.warning)
+
+
+def test_tanpa_salinan_tidak_ada_pemberitahuan():
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert not any("salinan" in w.value for w in at.warning)

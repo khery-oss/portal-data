@@ -1,0 +1,20 @@
+# Metadata sitasi. GitHub menampilkannya sebagai tombol "Cite this repository",
+# dan Zenodo memakainya saat membuat DOI untuk setiap rilis.
+cff-version: 1.2.0
+message: "Jika memakai IE IndoEcon Explorer dalam karya ilmiah, mohon kutip sebagai berikut."
+type: software
+title: "IE IndoEcon Explorer"
+abstract: >-
+  Portal web untuk menelusuri, memvisualisasikan, mengunduh, dan mengutip data ekonomi,
+  sosial, dan politik Indonesia dari sumber resmi (World Bank, FRED, UN SDG, BPS, WHO,
+  V-Dem, Digital Society Project, dan UN Comtrade).
+authors:
+  - given-names: "K. N."
+    family-names: "Phane"
+repository-code: "https://github.com/khery-oss/portal-data"
+url: "https://indoecon-explorer.streamlit.app"
+keywords:
+  - Indonesia
+  - economic data
+  - open data
+  - Streamlit

@@ -55,6 +55,20 @@ Streamlit Community Cloud menidurkan aplikasi yang lama tidak dikunjungi. Workfl
 "Yes, get this app back up!" bila muncul (`scripts/bangunkan_app.mjs`). Bila gagal, GitHub mengirim email.
 GitHub menonaktifkan jadwal setelah 60 hari tanpa aktivitas di repo; aktifkan lagi di tab Actions.
 
+### Salinan cadangan saat server sumber mati
+
+`api_helper` menyimpan setiap jawaban sukses (HTTP 200) ke disk server. Bila server sumber
+kemudian tidak merespons, salinan untuk permintaan yang sama dipakai dan pengunjung melihat
+pemberitahuan berisi tanggal salinannya. Kunci API tidak ikut tersimpan. Disk Streamlit Cloud
+tidak permanen: salinan hilang saat aplikasi dinyalakan ulang, jadi fitur ini menolong saat
+gangguan singkat, bukan sebagai arsip.
+
+### Mengutip & DOI
+
+`CITATION.cff` berisi metadata sitasi; GitHub menampilkannya sebagai tombol "Cite this repository".
+Untuk mendapatkan DOI: hubungkan repo di https://zenodo.org/account/settings/github/, lalu buat
+rilis GitHub. Zenodo mengarsipkan setiap rilis dan memberi DOI.
+
 ## Struktur
 
 ```
