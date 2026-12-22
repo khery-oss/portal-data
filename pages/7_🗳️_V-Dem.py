@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from style_helper import pita, warna
+from style_helper import pita, tampilkan_grafik, warna
 from sitasi_helper import (VDEM_DOI, VDEM_PENULIS_APA, VDEM_PENULIS_BIBTEX,
                            VDEM_TAHUN, VDEM_VERSI, tampilkan_sitasi)
 from keranjang_helper import tombol_tambah
@@ -418,7 +418,7 @@ fig.update_layout(
     hovermode="x unified",
     margin=dict(l=20, r=20, t=30, b=20),
 )
-st.plotly_chart(fig, use_container_width=True)
+tampilkan_grafik(fig)
 
 # Variabel pendamping lain: masing-masing dengan skala sendiri
 lain = [c for c in pendamping if c not in (low, high)]
@@ -438,7 +438,7 @@ if lain:
                 xaxis=dict(title="Tahun", tickmode="linear"), yaxis=dict(title=c),
                 margin=dict(l=20, r=20, t=30, b=20),
             )
-            st.plotly_chart(fig_c, use_container_width=True)
+            tampilkan_grafik(fig_c)
 
 with st.expander("📋 Tabel Runtun Waktu Lengkap"):
     tabel = df_view.sort_values("Tahun", ascending=False)

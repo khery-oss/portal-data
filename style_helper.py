@@ -39,6 +39,31 @@ def pita(hex_warna: str, alpha: float = 0.15) -> str:
     return f"rgba({r}, {g}, {b}, {alpha})"
 
 
+# Rentang tahun maksimal yang masih ditampilkan satu label per tahun.
+BATAS_LABEL_TAHUNAN = 20
+
+
+def tampilkan_grafik(fig: go.Figure) -> None:
+    """Tampilkan grafik Plotly dengan template tema situs (bukan tema bawaan Streamlit).
+
+    Sumbu x bertipe tahun yang memakai tickmode="linear" menampilkan satu label per tahun.
+    Untuk rentang panjang label itu saling menumpuk, jadi di atas BATAS_LABEL_TAHUNAN tahun
+    jarak label dipilih otomatis oleh Plotly dan ditampilkan sebagai bilangan bulat.
+    """
+    if fig.layout.xaxis.tickmode == "linear" and fig.layout.xaxis.dtick is None:
+        nilai_x = []
+        for jejak in fig.data:
+            if getattr(jejak, "x", None) is not None:
+                nilai_x.extend(jejak.x)
+        try:
+            angka = [float(x) for x in nilai_x if x is not None]
+        except (TypeError, ValueError):
+            angka = []  # Sumbu bukan angka tahun (tanggal/teks): biarkan apa adanya.
+        if angka and max(angka) - min(angka) > BATAS_LABEL_TAHUNAN:
+            fig.update_xaxes(tickmode="auto", tickformat="d")
+    st.plotly_chart(fig, use_container_width=True, theme=None)
+
+
 def _register_plotly_theme() -> None:
     """Mendaftarkan dua template Plotly (gelap dan terang) lalu memilih sesuai tema aktif."""
     def bangun(teks_sumbu, grid, hover_bg, hover_border, hover_teks, warna_garis):
@@ -49,11 +74,11 @@ def _register_plotly_theme() -> None:
                 plot_bgcolor="rgba(0,0,0,0)",
                 colorway=warna_garis,
                 xaxis=dict(
-                    showgrid=True, gridcolor=grid, zeroline=False, showline=False,
+                    showgrid=True, gridcolor=grid, zeroline=False, showline=False, automargin=True,
                     tickfont=dict(family="Geist Mono, monospace", size=11, color=teks_sumbu),
                 ),
                 yaxis=dict(
-                    showgrid=True, gridcolor=grid, zeroline=False, showline=False,
+                    showgrid=True, gridcolor=grid, zeroline=False, showline=False, automargin=True,
                     tickfont=dict(family="Geist Mono, monospace", size=11, color=teks_sumbu),
                 ),
                 hoverlabel=dict(
@@ -64,8 +89,9 @@ def _register_plotly_theme() -> None:
         )
 
     # Teks sumbu dinaikkan kontrasnya: #94A3B8 (gelap) dan #475569 (terang).
+    # Grid gelap 0.22 (bukan 0.12) agar tetap terlihat di atas latar hitam pekat.
     pio.templates["atlas_ledger_dark"] = bangun(
-        "#94A3B8", "rgba(148, 163, 184, 0.12)", "#0F172A", "#334155", "#F8FAFC",
+        "#94A3B8", "rgba(148, 163, 184, 0.22)", "#0F172A", "#334155", "#F8FAFC",
         WARNA_UNTUK_LATAR_GELAP,
     )
     pio.templates["atlas_ledger_light"] = bangun(
@@ -204,9 +230,9 @@ def apply_custom_theme() -> None:
         }
 
         /* 7. Garis Pemisah Tanpa Penumpukan Margin */
+        /* Warna garis mengikuti border bawaan Streamlit (theme.borderColor di config.toml). */
         hr {
             margin: 0.1rem 0 !important;
-            border-color: color-mix(in srgb, var(--text-color) 12%, transparent) !important;
         }
 
         /* 8. Tombol Primary & Unduh Tegas (Tanpa Glow Berlebihan) */
@@ -284,9 +310,9 @@ def apply_custom_theme() -> None:
         }
 
         /* 10. 8 Kartu Modul: Judul Netral + Satu Aksen Fungsional pada Tautan Buka Modul */
+        /* Border kartu memakai border bawaan Streamlit (theme.borderColor di config.toml),
+           sehingga ikut menyesuaikan mode gelap/terang. */
         [class*="st-key-card_"] {
-            background-color: var(--secondary-background-color) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 12%, transparent) !important;
             transition: border-color 0.15s ease !important;
         }
 
