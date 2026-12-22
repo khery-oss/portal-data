@@ -116,6 +116,7 @@ def _sumbu(x, linear=True):
     with mock.patch.object(style_helper.st, "plotly_chart") as tampil:
         style_helper.tampilkan_grafik(fig)
     assert tampil.call_args.kwargs.get("theme") is None, "Grafik harus memakai template tema situs"
+    assert "use_container_width" not in tampil.call_args.kwargs, "Opsi usang; pakai width"
     return fig.layout.xaxis.tickmode, fig.layout.xaxis.tickformat
 
 
@@ -135,3 +136,10 @@ def test_css_tidak_memakai_variabel_tema_yang_tidak_ada():
     # Streamlit tidak mendefinisikan --text-color dkk.; aturan yang memakainya diam-diam tidak berlaku.
     teks = (ROOT / "style_helper.py").read_text(encoding="utf-8")
     assert "var(--" not in teks
+
+
+def test_tidak_memakai_opsi_usang_use_container_width():
+    # Streamlit menandai use_container_width sebagai usang dan akan menghapusnya; pakai width="stretch".
+    berkas = [ROOT / "app.py", ROOT / "style_helper.py", *sorted((ROOT / "pages").glob("*.py"))]
+    pemakai = [b.name for b in berkas if "use_container_width" in b.read_text(encoding="utf-8")]
+    assert not pemakai, pemakai

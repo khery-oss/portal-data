@@ -317,7 +317,7 @@ with tab_findex:
                                 "Tahun": tabel["Tahun"],
                                 "Nilai": tabel["Nilai"].map(lambda v: repr(float(v))),
                             }),
-                            use_container_width=True, hide_index=True
+                            width="stretch", hide_index=True
                         )
 
 # =============================================================================
@@ -519,4 +519,4 @@ with tab_dsp:
                     for kol in tampil.columns:
                         if kol != "year":
                             tampil[kol] = tampil[kol].map(lambda v: "" if pd.isna(v) else repr(float(v)))
-                    st.dataframe(tampil, use_container_width=True, hide_index=True)
+                    st.dataframe(tampil, width="stretch", hide_index=True)

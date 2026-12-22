@@ -445,6 +445,6 @@ if hasil:
                     "Tahun": tabel["Tahun"],
                     "Nilai": tabel["Nilai"].map(lambda v: repr(float(v))),
                 }),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )

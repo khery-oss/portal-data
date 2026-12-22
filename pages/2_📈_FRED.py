@@ -447,4 +447,4 @@ if hasil:
                 "Tanggal": tabel["Tanggal"].dt.strftime("%Y-%m-%d"),
                 "Nilai": tabel["Nilai"].map(lambda v: "(kosong)" if pd.isna(v) else repr(float(v))),
             })
-            st.dataframe(tampil, use_container_width=True, hide_index=True)
+            st.dataframe(tampil, width="stretch", hide_index=True)
