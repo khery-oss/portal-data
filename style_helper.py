@@ -203,8 +203,8 @@ def apply_custom_theme() -> None:
             font-size: 0.85rem !important;
         }
 
-        /* 5. Kotak Alert Lebih Tipis */
-        [data-testid="stAlert"],
+        /* 5. Kotak Alert Lebih Tipis. Hanya kotak dalam (stAlertContainer) yang diberi border;
+           bila pembungkus luarnya (stAlert) ikut diberi, garisnya tampak dobel. */
         [data-testid="stAlertContainer"] {
             border-radius: 6px !important;
             padding-top: 0.45rem !important;
