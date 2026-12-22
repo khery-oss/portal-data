@@ -63,12 +63,6 @@ pemberitahuan berisi tanggal salinannya. Kunci API tidak ikut tersimpan. Disk St
 tidak permanen: salinan hilang saat aplikasi dinyalakan ulang, jadi fitur ini menolong saat
 gangguan singkat, bukan sebagai arsip.
 
-### Mengutip & DOI
-
-`CITATION.cff` berisi metadata sitasi; GitHub menampilkannya sebagai tombol "Cite this repository".
-Untuk mendapatkan DOI: hubungkan repo di https://zenodo.org/account/settings/github/, lalu buat
-rilis GitHub. Zenodo mengarsipkan setiap rilis dan memberi DOI.
-
 ## Struktur
 
 ```
