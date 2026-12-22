@@ -3,12 +3,12 @@ import time
 
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 import streamlit as st
 
 from style_helper import tampilkan_grafik, warna
 from sitasi_helper import tampilkan_sitasi
 from keranjang_helper import tombol_tambah
+from api_helper import get_dengan_retry as _get_api
 
 st.set_page_config(page_title="FRED - Portal Data Indonesia", layout="wide")
 st.title("📈 Federal Reserve Economic Data (FRED) - Indonesia")
@@ -17,7 +17,6 @@ st.markdown(
     "secara *real-time*. Seluruh hasil pencarian otomatis difilter khusus untuk seri yang berkaitan dengan **Indonesia**."
 )
 
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 BASE = "https://api.stlouisfed.org/fred"
 MAX_RETRY = 3
 
@@ -47,31 +46,18 @@ def aman(teks) -> str:
 def fred_get(path: str, **params) -> dict:
     """GET ke FRED dengan retry. Kunci dikirim lewat params, dan pesan error tidak pernah memuat URL."""
     p = {"api_key": FRED_API_KEY, "file_type": "json", **params}
-    for percobaan in range(MAX_RETRY):
-        terakhir = percobaan == MAX_RETRY - 1
-        try:
-            r = requests.get(f"{BASE}/{path}", params=p, headers=HEADERS, timeout=30)
-        except requests.RequestException as e:
-            if terakhir:
-                raise RuntimeError(f"[Jaringan] {type(e).__name__}")
-            time.sleep(2 * (percobaan + 1))
-            continue
-        if r.status_code == 429 or r.status_code >= 500:
-            if terakhir:
-                raise RuntimeError(f"[HTTP {r.status_code}] Server FRED menolak atau gagal merespons.")
-            time.sleep(2 * (percobaan + 1))
-            continue
-        try:
-            js = r.json()
-        except ValueError:
-            raise RuntimeError(f"[Format] HTTP {r.status_code}, respons bukan JSON.")
-        if not isinstance(js, dict):
-            raise RuntimeError("[Format] Bentuk respons tidak dikenali.")
-        if "error_message" in js or r.status_code != 200:
-            raise RuntimeError(
-                f"[FRED {js.get('error_code', r.status_code)}] {aman(js.get('error_message', 'Permintaan ditolak.'))}"
-            )
-        return js
+    r = _get_api(f"{BASE}/{path}", nama_sumber="FRED", params=p, timeout=30, maks_percobaan=MAX_RETRY)
+    try:
+        js = r.json()
+    except ValueError:
+        raise RuntimeError(f"[Format] HTTP {r.status_code}, respons bukan JSON.")
+    if not isinstance(js, dict):
+        raise RuntimeError("[Format] Bentuk respons tidak dikenali.")
+    if "error_message" in js or r.status_code != 200:
+        raise RuntimeError(
+            f"[FRED {js.get('error_code', r.status_code)}] {aman(js.get('error_message', 'Permintaan ditolak.'))}"
+        )
+    return js
 
 
 FIELD_SERI = [

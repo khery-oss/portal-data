@@ -48,6 +48,7 @@ sekali lewat email aktivasi yang dikirim ke alamat itu; sebelum diaktifkan, form
 ```
 app.py                  Beranda, formulir kontak, navigasi (sidebar + tombol Keranjang)
 pages/N_*.py            Satu berkas per modul; nomor awalan dipakai app.py untuk mencarinya
+api_helper.py           Ambil data dari API dengan pengulangan otomatis (dipakai semua modul)
 style_helper.py         CSS tema, template Plotly, palet warna, tampilkan_grafik()
 sitasi_helper.py        Pembuat sitasi APA 7 dan BibTeX
 keranjang_helper.py     Tombol "Tambah ke keranjang" dan penyimpanan isi keranjang
@@ -69,7 +70,9 @@ tests/                  Tes otomatis
 1. Buat `pages/<nomor>_<Nama>.py`, misalnya `pages/11_IMF.py`.
 2. Daftarkan di `app.py`: tambah entri di `PAGES` (`find_page("11")`) dan kartu di `MODUL_INFO`
    dengan `key` yang sama. Menu Sumber Data di sidebar otomatis ikut.
-3. Tampilkan grafik dengan `tampilkan_grafik(fig)`; tambahkan `tombol_tambah(...)` dan
+3. Ambil data lewat `api_helper.get_dengan_retry(url, nama_sumber=...)`, bukan `requests.get` langsung,
+   agar pengulangan saat server lambat dan pesan galat seragam.
+4. Tampilkan grafik dengan `tampilkan_grafik(fig)`; tambahkan `tombol_tambah(...)` dan
    `tampilkan_sitasi(...)` bila perlu.
 
 ## Tes otomatis
@@ -81,6 +84,7 @@ python -m pytest -q
 
 Tes berjalan tanpa internet. Yang dicek: Beranda dan halaman Keranjang terbuka tanpa error, menu tidak memuat
 halaman tes, angka di tombol Keranjang, halaman V-Dem (data lokal), formulir kontak hanya menyatakan sukses
-bila FormSubmit mengonfirmasi, aturan sumbu tahun pada grafik, dan CSS tidak memakai variabel tema yang tidak ada.
-Modul yang mengambil data dari API tidak dites di sini.
+bila FormSubmit mengonfirmasi, aturan sumbu tahun pada grafik, CSS tidak memakai variabel tema yang tidak ada,
+aturan pengulangan di `api_helper`, dan setiap modul API menampilkan pesan (bukan crash) saat server mati.
+Isi data dari API sungguhan tidak dites di sini.
 Tes juga dijalankan otomatis oleh GitHub Actions setiap ada push atau Pull Request.
