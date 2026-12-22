@@ -3,8 +3,10 @@ import smtplib
 import time
 from email.message import EmailMessage
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import requests
 import streamlit as st
+from api_helper import pemakaian_cadangan_terkini
 from keranjang_helper import isi_keranjang
 from style_helper import apply_custom_theme
 
@@ -17,6 +19,7 @@ st.set_page_config(
 apply_custom_theme()
 
 TARGET_EMAIL = "indoecon.project@gmail.com"
+ZONA_WIB = ZoneInfo("Asia/Jakarta")
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
 
 
@@ -398,4 +401,21 @@ if pg.title != HAL_KERANJANG.title:
             help="Buka Keranjang Data",
         )
 
-pg.run()
+# Pemberitahuan salinan cadangan diisi SETELAH halaman berjalan (saat itulah data diambil),
+# tetapi tempatnya disiapkan di atas isi halaman. try/finally agar tetap tampil walau halaman
+# berhenti lebih awal dengan st.stop().
+slot_cadangan = st.empty()
+try:
+    pg.run()
+finally:
+    cadangan = pemakaian_cadangan_terkini()
+    if cadangan:
+        rincian = "; ".join(
+            f"**{nama}** (salinan per {waktu.astimezone(ZONA_WIB):%d-%m-%Y %H:%M} WIB)"
+            for nama, waktu in sorted(cadangan.items())
+        )
+        slot_cadangan.warning(
+            "Sebagian server sumber sedang tidak merespons, sehingga sebagian data ditampilkan "
+            f"dari salinan tersimpan terakhir: {rincian}. Data terbaru mungkin belum tercakup.",
+            icon=":material/cloud_off:",
+        )
