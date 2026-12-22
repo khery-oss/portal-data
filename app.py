@@ -1,5 +1,7 @@
 import re
+import smtplib
 import time
+from email.message import EmailMessage
 from pathlib import Path
 import requests
 import streamlit as st
@@ -34,7 +36,65 @@ def _formsubmit_id() -> str:
         return TARGET_EMAIL
 
 
+def _rahasia(kunci: str) -> str:
+    """Nilai dari Streamlit Secrets, atau "" bila tidak ada (termasuk bila berkas secrets tidak ada)."""
+    try:
+        return str(st.secrets.get(kunci, "") or "").strip()
+    except Exception:
+        return ""
+
+
+def _satu_baris(teks: str) -> str:
+    """Buang baris baru agar isian pengunjung tidak bisa menyisipkan header email."""
+    return " ".join(str(teks).split())
+
+
+def _kirim_gmail(nama: str, email: str, kategori: str, pesan: str, sandi_aplikasi: str) -> tuple[bool, str]:
+    """Kirim pesan sebagai email lewat Gmail milik pengembang (SMTP, App Password).
+
+    Pengirim dan penerima adalah akun Gmail pengembang sendiri; email pengunjung dipasang sebagai
+    Reply-To sehingga tombol "Balas" di Gmail langsung menuju pengunjung.
+    """
+    akun = _rahasia("GMAIL_ALAMAT") or TARGET_EMAIL
+    surat = EmailMessage()
+    surat["Subject"] = _satu_baris(f"[{kategori}] Pesan dari IE IndoEcon Explorer")
+    surat["From"] = f"IE IndoEcon Explorer <{akun}>"
+    surat["To"] = TARGET_EMAIL
+    surat["Reply-To"] = _satu_baris(email)
+    surat.set_content(
+        f"Nama/Instansi : {_satu_baris(nama)}\n"
+        f"Email         : {_satu_baris(email)}\n"
+        f"Kategori      : {_satu_baris(kategori)}\n\n"
+        f"{pesan}\n"
+    )
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as server:
+            server.login(akun, sandi_aplikasi.replace(" ", ""))
+            server.send_message(surat)
+    except smtplib.SMTPAuthenticationError:
+        return False, "login Gmail ditolak; periksa GMAIL_APP_PASSWORD [SMTPAuthenticationError]"
+    except (smtplib.SMTPException, OSError) as e:
+        # Nama jenis galat (mis. TimeoutError, SMTPRecipientsRefused) membantu melacak penyebabnya.
+        return False, f"server email tidak dapat dihubungi [{type(e).__name__}]"
+    return True, ""
+
+
 def kirim_masukan(nama: str, email: str, kategori: str, pesan: str) -> tuple[bool, str]:
+    """Kirim pesan pengunjung ke email pengembang.
+
+    Bila GMAIL_APP_PASSWORD ada di Secrets, kirim langsung lewat Gmail (disarankan).
+    Bila tidak, pakai FormSubmit seperti sebelumnya.
+    """
+    nama = nama.strip()[: BATAS_PANJANG["nama"]]
+    email = email.strip()[: BATAS_PANJANG["email"]]
+    pesan = pesan.strip()[: BATAS_PANJANG["pesan"]]
+    sandi = _rahasia("GMAIL_APP_PASSWORD")
+    if sandi:
+        return _kirim_gmail(nama, email, kategori, pesan, sandi)
+    return _kirim_formsubmit(nama, email, kategori, pesan)
+
+
+def _kirim_formsubmit(nama: str, email: str, kategori: str, pesan: str) -> tuple[bool, str]:
     """Kirim pesan lewat endpoint AJAX FormSubmit dan periksa jawabannya.
 
     Endpoint AJAX menjawab JSON berisi status `success`, sehingga keberhasilan bisa dipastikan.
@@ -42,10 +102,10 @@ def kirim_masukan(nama: str, email: str, kategori: str, pesan: str) -> tuple[boo
     diaktivasi, sehingga pesan sukses bisa tampil walau email tidak pernah terkirim.
     """
     payload = {
-        "name": nama.strip()[: BATAS_PANJANG["nama"]],
-        "email": email.strip()[: BATAS_PANJANG["email"]],
+        "name": nama,
+        "email": email,
         "category": kategori,
-        "message": pesan.strip()[: BATAS_PANJANG["pesan"]],
+        "message": pesan,
         "_subject": f"[{kategori}] Pesan dari IE IndoEcon Explorer",
         "_template": "table",
         "_captcha": "false",

@@ -159,3 +159,73 @@ def test_formulir_kontak_menyebut_jenis_galat_jaringan(galat, kata):
         at = _isi_dan_kirim(jalankan())
     assert not at.success
     assert any(kata in w.value for w in at.warning), [w.value for w in at.warning]
+
+
+class _SmtpPalsu:
+    """Pengganti smtplib.SMTP_SSL yang mencatat email tanpa mengirimnya."""
+
+    terkirim = []
+    galat_login = None
+
+    def __init__(self, host, port, timeout=None):
+        self.host, self.port = host, port
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def login(self, akun, sandi):
+        if _SmtpPalsu.galat_login:
+            raise _SmtpPalsu.galat_login
+        self.akun, self.sandi = akun, sandi
+
+    def send_message(self, surat):
+        _SmtpPalsu.terkirim.append((self.host, self.port, self.akun, self.sandi, surat))
+
+
+def _jalankan_dengan_gmail():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.secrets["GMAIL_APP_PASSWORD"] = "abcd efgh ijkl mnop"
+    return at.run()
+
+
+def test_formulir_kontak_lewat_gmail_bila_sandi_aplikasi_ada():
+    _SmtpPalsu.terkirim, _SmtpPalsu.galat_login = [], None
+    with mock.patch("smtplib.SMTP_SSL", _SmtpPalsu), mock.patch("requests.post") as formsubmit:
+        at = _isi_dan_kirim(_jalankan_dengan_gmail())
+    assert formsubmit.call_count == 0, "FormSubmit tidak boleh dipakai bila Gmail diatur"
+    assert at.success and len(_SmtpPalsu.terkirim) == 1
+    host, port, akun, sandi, surat = _SmtpPalsu.terkirim[0]
+    assert (host, port) == ("smtp.gmail.com", 465)
+    assert sandi == "abcdefghijklmnop", "spasi pada App Password harus dibuang"
+    assert surat["Reply-To"] == "budi@ui.ac.id"
+    assert "Data inflasi tidak muncul." in surat.get_content()
+
+
+def test_formulir_kontak_gmail_login_ditolak():
+    import smtplib
+
+    _SmtpPalsu.terkirim = []
+    _SmtpPalsu.galat_login = smtplib.SMTPAuthenticationError(535, b"ditolak")
+    try:
+        with mock.patch("smtplib.SMTP_SSL", _SmtpPalsu):
+            at = _isi_dan_kirim(_jalankan_dengan_gmail())
+    finally:
+        _SmtpPalsu.galat_login = None
+    assert not at.success
+    assert any("SMTPAuthenticationError" in w.value for w in at.warning)
+
+
+def test_formulir_kontak_gmail_tidak_bisa_disisipi_header():
+    _SmtpPalsu.terkirim, _SmtpPalsu.galat_login = [], None
+    with mock.patch("smtplib.SMTP_SSL", _SmtpPalsu):
+        at = _jalankan_dengan_gmail()
+        at.text_input[0].input("Budi\nBcc: korban@contoh.com")
+        at.text_input[1].input("budi@ui.ac.id")
+        at.text_area[0].input("Pesan")
+        at.get("form_submit_button")[0].click()
+        at.run()
+    surat = _SmtpPalsu.terkirim[0][4]
+    assert surat["Bcc"] is None
