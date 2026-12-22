@@ -64,8 +64,9 @@ def _register_plotly_theme() -> None:
         )
 
     # Teks sumbu dinaikkan kontrasnya: #94A3B8 (gelap) dan #475569 (terang).
+    # Grid gelap 0.22 (bukan 0.12) agar tetap terlihat di atas latar hitam pekat.
     pio.templates["atlas_ledger_dark"] = bangun(
-        "#94A3B8", "rgba(148, 163, 184, 0.12)", "#0F172A", "#334155", "#F8FAFC",
+        "#94A3B8", "rgba(148, 163, 184, 0.22)", "#0F172A", "#334155", "#F8FAFC",
         WARNA_UNTUK_LATAR_GELAP,
     )
     pio.templates["atlas_ledger_light"] = bangun(
@@ -204,9 +205,9 @@ def apply_custom_theme() -> None:
         }
 
         /* 7. Garis Pemisah Tanpa Penumpukan Margin */
+        /* Warna garis mengikuti border bawaan Streamlit (theme.borderColor di config.toml). */
         hr {
             margin: 0.1rem 0 !important;
-            border-color: color-mix(in srgb, var(--text-color) 12%, transparent) !important;
         }
 
         /* 8. Tombol Primary & Unduh Tegas (Tanpa Glow Berlebihan) */
@@ -284,9 +285,9 @@ def apply_custom_theme() -> None:
         }
 
         /* 10. 8 Kartu Modul: Judul Netral + Satu Aksen Fungsional pada Tautan Buka Modul */
+        /* Border kartu memakai border bawaan Streamlit (theme.borderColor di config.toml),
+           sehingga ikut menyesuaikan mode gelap/terang. */
         [class*="st-key-card_"] {
-            background-color: var(--secondary-background-color) !important;
-            border: 1px solid color-mix(in srgb, var(--text-color) 12%, transparent) !important;
             transition: border-color 0.15s ease !important;
         }
 
