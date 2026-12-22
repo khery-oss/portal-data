@@ -55,10 +55,13 @@ def kirim_masukan(nama: str, email: str, kategori: str, pesan: str) -> tuple[boo
             f"https://formsubmit.co/ajax/{_formsubmit_id()}",
             data=payload,
             headers={"Accept": "application/json"},
-            timeout=15,
+            timeout=30,
         )
-    except requests.RequestException:
-        return False, "server pengiriman tidak dapat dihubungi"
+    except requests.Timeout:
+        return False, "server pengiriman tidak menjawab dalam 30 detik [Timeout]"
+    except requests.RequestException as e:
+        # Nama jenis galat (mis. ConnectionError, SSLError) membantu melacak penyebabnya.
+        return False, f"server pengiriman tidak dapat dihubungi [{type(e).__name__}]"
     try:
         jawaban = res.json()
     except ValueError:
