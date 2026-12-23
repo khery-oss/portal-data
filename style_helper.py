@@ -81,6 +81,13 @@ def tampilkan_grafik(fig: go.Figure) -> None:
     di atas grafik menggulir halaman, bukan memperbesar atau menggeser grafik. Untuk deret lebih
     dari BATAS_LABEL_TAHUNAN tahun, penggeser periode (rangeslider) ditampilkan di bawah grafik.
     """
+    # Template situs dipasang langsung ke figure. Mengandalkan pio.templates.default tidak cukup:
+    # Streamlit mengganti default itu menjadi "streamlit" saat modul grafiknya dimuat, sehingga pada
+    # tampilan pertama setelah aplikasi menyala grafik tampil putih tanpa tema.
+    nama_template = "atlas_ledger_dark" if tema_gelap() else "atlas_ledger_light"
+    if nama_template not in pio.templates:
+        _register_plotly_theme()  # Halaman dibuka langsung tanpa app.py sempat mendaftarkan template.
+    fig.update_layout(template=pio.templates[nama_template])
     rentang = _rentang_tahun_sumbu_x(fig)
     if fig.layout.xaxis.tickmode == "linear" and fig.layout.xaxis.dtick is None:
         if rentang is not None and rentang[0] == "angka" and rentang[1] > BATAS_LABEL_TAHUNAN:
@@ -89,11 +96,17 @@ def tampilkan_grafik(fig: go.Figure) -> None:
     # memilih rentang tahun (label jadi per tahun) dan menyeret bagian tengahnya ke kiri/kanan.
     # Hanya mengubah bagian yang ditampilkan; data tidak dipotong atau diubah.
     if rentang is not None and rentang[1] > BATAS_LABEL_TAHUNAN:
-        fig.update_xaxes(rangeslider=dict(visible=True, thickness=0.12))
+        fig.update_xaxes(rangeslider=dict(
+            visible=True, thickness=0.12,
+            # Latar dan bingkai tipis agar strip terbaca sebagai alat yang bisa digeser.
+            bgcolor="rgba(148, 163, 184, 0.10)", bordercolor="rgba(148, 163, 184, 0.45)", borderwidth=1,
+        ))
     # Tanpa gestur seret (zoom/geser), sehingga di HP gerakan jari di atas grafik diteruskan
     # sebagai gulir halaman. Hover (mis. hovermode="x unified") tidak terpengaruh.
     fig.update_layout(dragmode=False)
     st.plotly_chart(fig, width="stretch", theme=None, config=CHART_CONFIG)
+    if fig.layout.xaxis.rangeslider.visible:
+        st.caption("Geser kedua ujung strip di bawah grafik untuk memilih periode; geser bagian tengahnya untuk berpindah tahun.")
 
 
 def _register_plotly_theme() -> None:
@@ -105,6 +118,9 @@ def _register_plotly_theme() -> None:
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 colorway=warna_garis,
+                # Legenda mendatar di atas grafik. Legenda tegak di kanan (bawaan Plotly) menghimpit
+                # area grafik di layar HP yang sempit.
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
                 xaxis=dict(
                     showgrid=True, gridcolor=grid, zeroline=False, showline=False, automargin=True,
                     tickfont=dict(family="Geist Mono, monospace", size=11, color=teks_sumbu),
