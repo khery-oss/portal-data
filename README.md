@@ -14,7 +14,7 @@ sebagai grafik, tabel, sitasi APA/BibTeX, dan dapat diunduh (CSV/Excel) atau dik
 | BPS | Badan Pusat Statistik Web API | API, butuh `BPS_API_KEY` |
 | WHO | Global Health Observatory (GHO) OData API | API langsung |
 | V-Dem | Varieties of Democracy | Berkas lokal `vdem_data_IDN.csv` + `vdem_codebook.csv` |
-| Digital Society & Economy | Global Findex, DSP, UNCTAD | Berkas lokal di `data/` + API World Bank |
+| Digital Society & Economy | Global Findex, DSP | API World Bank (Findex) + berkas lokal `data/DSP_CY_IDN.csv` (DSP) |
 | Comtrade | UN Comtrade API | API langsung |
 | Keranjang Data | Gabungan seri dari modul mana pun | Disimpan per sesi pengguna |
 

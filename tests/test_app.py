@@ -121,6 +121,25 @@ def _sumbu(x, linear=True):
     return fig.layout.xaxis.tickmode, fig.layout.xaxis.tickformat
 
 
+def _gambar(fig):
+    with mock.patch.object(style_helper.st, "plotly_chart") as tampil:
+        style_helper.tampilkan_grafik(fig)
+    return tampil.call_args.kwargs
+
+
+def test_grafik_tidak_menyerap_gestur_jari():
+    fig = go.Figure(go.Scatter(x=[2020, 2021], y=[1, 2]))
+    fig.update_layout(hovermode="x unified")
+    kwargs = _gambar(fig)
+    assert fig.layout.dragmode is False
+    assert fig.layout.hovermode == "x unified", "Hover untuk membaca angka harus tetap aktif"
+    assert kwargs.get("config") is style_helper.CHART_CONFIG
+
+
+def test_konfigurasi_grafik_mematikan_zoom_dan_bilah_alat():
+    assert style_helper.CHART_CONFIG == {"displayModeBar": False, "scrollZoom": False, "doubleClick": False}
+
+
 def test_sumbu_tahun_pendek_tetap_per_tahun():
     assert _sumbu(list(range(2015, 2025))) == ("linear", None)
 

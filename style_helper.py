@@ -6,6 +6,10 @@ import streamlit as st
 # Palet garis grafik dipakai bersama oleh semua modul agar tampilannya seragam.
 # Dua versi: warna terang untuk latar gelap, warna pekat untuk latar terang.
 # Keduanya sudah diuji rasio kontrasnya minimal 3,0 terhadap latar masing-masing.
+# Konfigurasi Plotly untuk semua grafik (dipakai tampilkan_grafik). Bilah alat, zoom dengan
+# gulir, dan klik ganda dimatikan agar grafik tidak menyerap gerakan jari di HP; hover tetap aktif.
+CHART_CONFIG = {"displayModeBar": False, "scrollZoom": False, "doubleClick": False}
+
 WARNA_UNTUK_LATAR_GELAP = ["#2DD4BF", "#38BDF8", "#818CF8", "#F59E0B", "#F472B6", "#A3E635"]
 WARNA_UNTUK_LATAR_TERANG = ["#0F766E", "#0369A1", "#4338CA", "#B45309", "#BE185D", "#4D7C0F"]
 
@@ -49,6 +53,9 @@ def tampilkan_grafik(fig: go.Figure) -> None:
     Sumbu x bertipe tahun yang memakai tickmode="linear" menampilkan satu label per tahun.
     Untuk rentang panjang label itu saling menumpuk, jadi di atas BATAS_LABEL_TAHUNAN tahun
     jarak label dipilih otomatis oleh Plotly dan ditampilkan sebagai bilangan bulat.
+
+    Gestur seret dimatikan (dragmode=False) dan CHART_CONFIG dikirim, agar di HP menggeser jari
+    di atas grafik menggulir halaman, bukan memperbesar atau menggeser grafik.
     """
     if fig.layout.xaxis.tickmode == "linear" and fig.layout.xaxis.dtick is None:
         nilai_x = []
@@ -61,7 +68,10 @@ def tampilkan_grafik(fig: go.Figure) -> None:
             angka = []  # Sumbu bukan angka tahun (tanggal/teks): biarkan apa adanya.
         if angka and max(angka) - min(angka) > BATAS_LABEL_TAHUNAN:
             fig.update_xaxes(tickmode="auto", tickformat="d")
-    st.plotly_chart(fig, width="stretch", theme=None)
+    # Tanpa gestur seret (zoom/geser), sehingga di HP gerakan jari di atas grafik diteruskan
+    # sebagai gulir halaman. Hover (mis. hovermode="x unified") tidak terpengaruh.
+    fig.update_layout(dragmode=False)
+    st.plotly_chart(fig, width="stretch", theme=None, config=CHART_CONFIG)
 
 
 def _register_plotly_theme() -> None:
