@@ -1,3 +1,4 @@
+import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
@@ -47,6 +48,28 @@ def pita(hex_warna: str, alpha: float = 0.15) -> str:
 BATAS_LABEL_TAHUNAN = 20
 
 
+def _rentang_tahun_sumbu_x(fig: go.Figure):
+    """("angka" | "tanggal", rentang dalam tahun) untuk sumbu x, atau None bila sumbu berupa teks."""
+    nilai_x = []
+    for jejak in fig.data:
+        if getattr(jejak, "x", None) is not None:
+            nilai_x.extend(x for x in jejak.x if x is not None)
+    if not nilai_x:
+        return None
+    try:
+        angka = [float(x) for x in nilai_x]
+        return "angka", max(angka) - min(angka)
+    except (TypeError, ValueError):
+        pass
+    if all(isinstance(x, str) for x in nilai_x) and not all(any(c in x for c in "-/") for x in nilai_x):
+        return None  # Label teks seperti nama kategori.
+    try:
+        tanggal = pd.to_datetime(pd.Series(nilai_x), errors="raise", format="mixed")
+    except (TypeError, ValueError):
+        return None  # Teks seperti "2024-Q1": biarkan apa adanya.
+    return "tanggal", (tanggal.max() - tanggal.min()).days / 365.25
+
+
 def tampilkan_grafik(fig: go.Figure) -> None:
     """Tampilkan grafik Plotly dengan template tema situs (bukan tema bawaan Streamlit).
 
@@ -55,19 +78,18 @@ def tampilkan_grafik(fig: go.Figure) -> None:
     jarak label dipilih otomatis oleh Plotly dan ditampilkan sebagai bilangan bulat.
 
     Gestur seret dimatikan (dragmode=False) dan CHART_CONFIG dikirim, agar di HP menggeser jari
-    di atas grafik menggulir halaman, bukan memperbesar atau menggeser grafik.
+    di atas grafik menggulir halaman, bukan memperbesar atau menggeser grafik. Untuk deret lebih
+    dari BATAS_LABEL_TAHUNAN tahun, penggeser periode (rangeslider) ditampilkan di bawah grafik.
     """
+    rentang = _rentang_tahun_sumbu_x(fig)
     if fig.layout.xaxis.tickmode == "linear" and fig.layout.xaxis.dtick is None:
-        nilai_x = []
-        for jejak in fig.data:
-            if getattr(jejak, "x", None) is not None:
-                nilai_x.extend(jejak.x)
-        try:
-            angka = [float(x) for x in nilai_x if x is not None]
-        except (TypeError, ValueError):
-            angka = []  # Sumbu bukan angka tahun (tanggal/teks): biarkan apa adanya.
-        if angka and max(angka) - min(angka) > BATAS_LABEL_TAHUNAN:
+        if rentang is not None and rentang[0] == "angka" and rentang[1] > BATAS_LABEL_TAHUNAN:
             fig.update_xaxes(tickmode="auto", tickformat="d")
+    # Deret panjang: penggeser periode di bawah grafik. Pengguna menyeret kedua ujungnya untuk
+    # memilih rentang tahun (label jadi per tahun) dan menyeret bagian tengahnya ke kiri/kanan.
+    # Hanya mengubah bagian yang ditampilkan; data tidak dipotong atau diubah.
+    if rentang is not None and rentang[1] > BATAS_LABEL_TAHUNAN:
+        fig.update_xaxes(rangeslider=dict(visible=True, thickness=0.12))
     # Tanpa gestur seret (zoom/geser), sehingga di HP gerakan jari di atas grafik diteruskan
     # sebagai gulir halaman. Hover (mis. hovermode="x unified") tidak terpengaruh.
     fig.update_layout(dragmode=False)
