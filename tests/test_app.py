@@ -271,3 +271,19 @@ def test_alert_tidak_bergaris_dobel():
     """Border alert hanya untuk kotak dalam; pembungkus luar (stAlert) ikut diberi = garis dobel."""
     css = (ROOT / "style_helper.py").read_text(encoding="utf-8")
     assert '[data-testid="stAlert"],' not in css
+
+
+def test_grafik_selalu_memakai_template_situs_walau_default_diganti():
+    """Streamlit mengganti pio.templates.default menjadi "streamlit"; grafik tetap harus bertema situs."""
+    import plotly.io as pio
+
+    style_helper._register_plotly_theme()
+    lama = pio.templates.default
+    pio.templates.default = "streamlit" if "streamlit" in pio.templates else "plotly"
+    try:
+        fig = go.Figure(go.Scatter(x=[2020, 2021], y=[1, 2]))
+        _gambar(fig)
+    finally:
+        pio.templates.default = lama
+    assert fig.layout.template.layout.paper_bgcolor == "rgba(0,0,0,0)"
+    assert list(fig.layout.template.layout.colorway)[0] == style_helper.palet()[0]
