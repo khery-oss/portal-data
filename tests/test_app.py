@@ -140,6 +140,23 @@ def test_konfigurasi_grafik_mematikan_zoom_dan_bilah_alat():
     assert style_helper.CHART_CONFIG == {"displayModeBar": False, "scrollZoom": False, "doubleClick": False}
 
 
+@pytest.mark.parametrize(
+    "x, ada",
+    [
+        (list(range(1789, 2026)), True),                      # deret tahun panjang (V-Dem)
+        (list(range(2015, 2025)), False),                     # deret pendek: tidak perlu penggeser
+        ([f"{t}-01-01" for t in range(1960, 2021)], True),    # tanggal (FRED)
+        (["Jawa", "Bali", "Papua"], False),                   # kategori teks
+        (["2024-Q1", "2024-Q2"], False),
+    ],
+)
+def test_penggeser_periode_hanya_untuk_deret_panjang(x, ada):
+    fig = go.Figure(go.Scatter(x=x, y=[1] * len(x)))
+    _gambar(fig)
+    assert bool(fig.layout.xaxis.rangeslider.visible) is ada
+    assert list(fig.data[0].x) == list(x), "Data tidak boleh dipotong atau diubah"
+
+
 def test_sumbu_tahun_pendek_tetap_per_tahun():
     assert _sumbu(list(range(2015, 2025))) == ("linear", None)
 
