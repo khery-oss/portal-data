@@ -334,7 +334,7 @@ def teks_cakupan(df: pd.DataFrame) -> str:
     bagian = [f"{int(hitung[t])} {t.lower()}" for t in ("Kabupaten", "Kota", "Provinsi") if t in hitung]
     bagian.append("Indonesia: " + ("ada" if "Indonesia" in hitung else "tidak ada"))
     if "" in hitung:
-        bagian.append(f"{int(hitung[''])} baris tingkatnya tidak terbaca dari kode")
+        bagian.append(f"{int(hitung[''])} wilayah tanpa kode wilayah standar (kolom Tingkat dikosongkan)")
     return " · ".join(bagian)
 
 
@@ -507,7 +507,7 @@ def halaman_gabung(provinsi: list) -> None:
     satuan_unik = sorted(df["Satuan"].astype(str).unique())
     if len(satuan_unik) > 1:
         st.warning("Satuan berbeda antar tabel: " + ", ".join(satuan_unik) + ". Jangan dibandingkan langsung.")
-    st.caption("Cakupan wilayah gabungan: " + teks_cakupan(
+    st.caption("Cakupan wilayah gabungan menurut kode BPS: " + teks_cakupan(
         df.assign(**{"Kode Dimensi Vertikal": df["Domain Sumber"] + ":" + df["Kode Dimensi Vertikal"].astype(str)})))
     df_indo, info_indo = tambah_indonesia("gabung", "Wilayah / Dimensi Vertikal")
     if not (df["Tingkat"] == "Indonesia").any() and df_indo is None:
@@ -757,7 +757,7 @@ if hasil:
         st.success(f"Berhasil menarik **{len(df)}** observasi dari {hasil['n_periode']} periode tahun BPS.")
         df_indo = info_indo = None
         if "Tingkat" in df.columns:
-            st.caption("Cakupan wilayah tabel ini: " + teks_cakupan(df))
+            st.caption("Cakupan wilayah menurut kode BPS di tabel ini: " + teks_cakupan(df))
             if not (df["Tingkat"] == "Indonesia").any():
                 st.info("Tabel ini tidak memuat angka Indonesia dari BPS. Aplikasi tidak menghitungnya sendiri "
                         "dari kab/kota, karena penjumlahan atau rata-rata biasa bisa salah.")
