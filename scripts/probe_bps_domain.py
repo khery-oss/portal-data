@@ -1,47 +1,27 @@
-"""SEMENTARA: memeriksa bentuk respons API domain BPS. Kunci tidak pernah dicetak."""
-import base64, json, os, sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+"""SEMENTARA: memeriksa API domain BPS dan tautan situs daerah. Kunci tidak pernah dicetak."""
+import base64, os
 import requests
 K = os.environ["BPS_API_KEY"].strip()
-def tampil(nama, url, params):
-    p = {**params, "key": K}
+H = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36"}
+for prm in [{"type": "kabbyprov", "prov": "33"}, {"type": "kabbyprov", "prov": "3300"}, {"type": "kabbyprov", "prov": "1100"}]:
+    js = requests.get("https://webapi.bps.go.id/v1/api/domain", params={**prm, "key": K}, timeout=90, headers=H).json()
+    d = js.get("data")
+    rows = d[1] if isinstance(d, list) and len(d) == 2 else []
+    print(prm, js.get("status"), str(js.get("message"))[:100], len(rows), [r["domain_id"] for r in rows][:6])
+js = requests.get("https://webapi.bps.go.id/v1/api/domain", params={"type": "all", "key": K}, timeout=90, headers=H).json()
+rows = js["data"][1]
+prov = {r["domain_id"][:2] for r in rows if r["domain_id"].endswith("00") and r["domain_id"] != "0000"}
+lain = [r for r in rows if not r["domain_id"].endswith("00") and r["domain_id"][:2] not in prov]
+print("prov", len(prov), "kab tanpa prov:", lain[:5])
+print("contoh 3374:", [r for r in rows if r["domain_id"] in ("3374", "3171", "3300", "3101")])
+print("bentuk id aneh:", [r["domain_id"] for r in rows if not (len(r["domain_id"]) == 4 and r["domain_id"].isdigit())])
+for dom, url, v in [("0000", "https://www.bps.go.id", 1), ("3374", "https://semarangkota.bps.go.id", 275), ("3300", "https://jateng.bps.go.id", 1129)]:
+    kode = base64.b64encode(f"{v}#2".encode()).decode()
+    u = f"{url}/id/statistics-table/2/{kode}/tabel.html"
     try:
-        r = requests.get(url, params=p, timeout=90, headers={"User-Agent": "Mozilla/5.0"})
+        r = requests.get(u, timeout=60, headers=H, allow_redirects=True)
+        print(dom, r.status_code, r.url[:120], len(r.text), ("statistics-table" in r.text), r.text[:0])
+        import re
+        m = re.search(r"<title>(.*?)</title>", r.text, re.S); print("  title:", (m.group(1).strip()[:150] if m else None))
     except Exception as e:
-        print(nama, "GAGAL", type(e).__name__); return None
-    t = r.text.replace(K, "***")
-    print(f"\n=== {nama} HTTP {r.status_code} len={len(t)}")
-    try:
-        js = r.json()
-    except ValueError:
-        print(t[:300]); return None
-    if isinstance(js, dict):
-        print("keys:", list(js.keys()), "status:", js.get("status"), "avail:", js.get("data-availability"), "msg:", str(js.get("message"))[:200].replace(K,"***"))
-        d = js.get("data")
-        if isinstance(d, list) and len(d) == 2 and isinstance(d[1], list):
-            print("meta:", d[0]); print("n rows:", len(d[1])); print("rows[:4]:", json.dumps(d[1][:4], ensure_ascii=False)[:900])
-        else:
-            print("data:", json.dumps(d, ensure_ascii=False)[:600])
-        return js
-    print(t[:300]); return None
-D = "https://webapi.bps.go.id/v1/api/domain"
-for prm in [{"type": "all"}, {"type": "prov"}, {"type": "kab"}, {"type": "kabbyprov", "prov": "3300"}, {"type": "kabbylist", "prov": "3300"}]:
-    tampil(f"domain {prm}", D, prm)
-L = "https://webapi.bps.go.id/v1/api/list"
-for dom in ["3300", "3374", "3171"]:
-    tampil(f"subject {dom}", L, {"model": "subject", "domain": dom})
-    js = tampil(f"var {dom} penduduk", L, {"model": "var", "domain": dom, "keyword": "penduduk"})
-    try:
-        v = js["data"][1][0]["var_id"]
-    except Exception:
-        continue
-    th = tampil(f"th {dom} {v}", L, {"model": "th", "domain": dom, "var": v})
-    try:
-        t0 = th["data"][1][-1]["th_id"]
-    except Exception:
-        continue
-    r = tampil(f"data {dom} {v} {t0}", L, {"model": "data", "domain": dom, "var": v, "th": t0})
-    if r:
-        print("data keys detail: vervar n", len(r.get("vervar") or []), "datacontent n", len(r.get("datacontent") or {}), "var[0]", json.dumps((r.get("var") or [{}])[0], ensure_ascii=False)[:300])
-        ks = list((r.get("datacontent") or {}).items())[:3]; print("dc sample", ks)
+        print(dom, "GAGAL", type(e).__name__)
