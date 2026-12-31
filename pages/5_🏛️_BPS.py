@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sitasi_helper import tampilkan_sitasi
+from sitasi_helper import buat_sitasi, tampilkan_sitasi
 from keranjang_helper import tombol_tambah
 from style_helper import tampilkan_grafik
 from api_helper import get_dengan_retry as _get_api
@@ -44,6 +44,7 @@ JEDA_DETIK = 1.1         # jeda setelah setiap panggilan ke server (batas laju A
 BATAS_WAKTU = 45         # detik per percobaan
 MAX_RETRY = 3
 MAKS_429 = 3             # berapa kali menunggu retry_after sebelum menyerah
+BATAS_GARIS_BAWAAN = 10  # grafik awal: tabel tanpa baris Indonesia dengan wilayah lebih dari ini hanya digambar sebagian
 
 
 # =============================================================================
@@ -269,6 +270,35 @@ def bedakan_label(label, kode) -> list:
     return [f"{l} [kode {k}]" if l in kembar else l for l, k in zip(pasangan["l"], pasangan["k"])]
 
 
+def tingkat_wilayah(kode, label) -> str:
+    """Tingkat satu baris wilayah menurut kode BPS dan penanda di labelnya; kosong bila tidak terbaca.
+    - kode 9999 atau label 'INDONESIA'                          -> Indonesia
+    - label diawali 'PROVINSI' (contoh: 1199 PROVINSI ACEH), atau kode 4 angka berakhiran 00 -> Provinsi
+    - kode 4 angka, dua angka terakhir 01-69 -> Kabupaten, 71-98 -> Kota (aturan kode wilayah)
+    Tabel yang memakai nomor urut biasa (contoh: IHK 150 kab/kota, kode 1-151) hanya terbaca baris Indonesia-nya."""
+    k = str(kode).strip()
+    teks = re.sub(r"^\d{4}\s+", "", bersihkan_html(label)).strip().upper()
+    if k == "9999" or teks == "INDONESIA":
+        return "Indonesia"
+    angka4 = len(k) == 4 and k.isdigit()
+    if teks.startswith("PROVINSI") or (angka4 and k.endswith("00") and k != "0000"):
+        return "Provinsi"
+    if angka4:
+        n = int(k[2:])
+        if 1 <= n <= 69:
+            return "Kabupaten"
+        if 71 <= n <= 98:
+            return "Kota"
+    return ""
+
+
+def dimensi_wilayah(nama_ver) -> bool:
+    """Dimensi vertikal berisi wilayah bila labelnya dari BPS menyebut wilayah (contoh: 'Kabupaten/Kota',
+    '38 Provinsi', 'Provinsi/Kabupaten/Kota/Indonesia'). Hanya untuk dimensi ini kolom Tingkat dibuat,
+    agar kode dimensi lain (misalnya lapangan usaha) tidak terbaca sebagai kode wilayah."""
+    return bool(re.search(r"kab|kota|provinsi|wilayah|indonesia", str(nama_ver or ""), re.I))
+
+
 def susun_dataframe(rows: list, meta: dict):
     """Mengembalikan (df, kolom_dimensi). Nilai apa adanya: tanpa pembulatan, tanpa rata-rata."""
     d = pd.DataFrame(rows).sort_values(["th_id", "urut_turth"], kind="stable").reset_index(drop=True)
@@ -280,6 +310,8 @@ def susun_dataframe(rows: list, meta: dict):
         "Periode": bedakan_label(d["turtahun"], d["kode_turth"]),
         "Nilai (angka)": pd.to_numeric(d["nilai"], errors="coerce"),
     })
+    if dimensi_wilayah(nama_ver):
+        df.insert(1, "Tingkat", [tingkat_wilayah(k, l) for k, l in zip(d["kode_vervar"], d["vervar"])])
     teks_asli = d["nilai"].map(lambda v: v if isinstance(v, str) else None)
     if teks_asli.notna().any():
         df["Nilai (teks asli)"] = teks_asli
@@ -294,6 +326,228 @@ def susun_dataframe(rows: list, meta: dict):
 # =============================================================================
 # 2. KATALOG LIVE & PEMILIHAN VARIABEL
 # =============================================================================
+# --- Bantuan untuk tabel berisi banyak wilayah ---------------------------------------------------
+def teks_cakupan(df: pd.DataFrame) -> str:
+    """Ringkasan isi kolom Tingkat: jumlah wilayah unik per tingkat, menurut kode dimensi dari API."""
+    unik = df.drop_duplicates("Kode Dimensi Vertikal")
+    hitung = unik["Tingkat"].value_counts()
+    bagian = [f"{int(hitung[t])} {t.lower()}" for t in ("Kabupaten", "Kota", "Provinsi") if t in hitung]
+    bagian.append("Indonesia: " + ("ada" if "Indonesia" in hitung else "tidak ada"))
+    if "" in hitung:
+        bagian.append(f"{int(hitung[''])} wilayah tanpa kode wilayah standar (kolom Tingkat dikosongkan)")
+    return " · ".join(bagian)
+
+
+def tambah_indonesia(kunci: str, nama_ver: str):
+    """Pilihan opsional: angka Indonesia dari tabel nasional BPS lain yang dipilih pengguna sendiri.
+    Hanya baris Indonesia (kode 9999 atau label INDONESIA) yang diambil, nilainya apa adanya.
+    Mengembalikan (DataFrame, info tabel) atau (None, None)."""
+    simpan = st.session_state.setdefault("bps_indo", {})
+    with st.expander("➕ Tambah angka Indonesia dari tabel BPS lain (opsional)"):
+        st.caption("Aplikasi tidak memilih tabel pembanding secara otomatis. Pastikan judul, satuan, dan metodenya "
+                   "sama dengan tabel utama sebelum membandingkan.")
+        kw = st.text_input("Kata kunci tabel nasional:", key=f"bps_indo_kw_{kunci}",
+                           placeholder="Contoh: garis kemiskinan").strip()
+        if kw:
+            try:
+                daftar = sorted(cari_variabel(DOMAIN_NASIONAL, 0, kw), key=lambda v: (v["title"] or "").lower())
+            except Exception as e:
+                st.error(f"Gagal memuat katalog tabel BPS: {aman(e)}")
+                daftar = None
+            if daftar == []:
+                st.info("Tidak ada tabel nasional yang cocok.")
+            if daftar:
+                v = st.selectbox("Tabel nasional:", daftar, key=f"bps_indo_var_{kunci}",
+                                 format_func=lambda v: f"{v['title']} | ID {v['var_id']}")
+                if st.button("Ambil angka Indonesia", key=f"bps_indo_tarik_{kunci}"):
+                    try:
+                        meta, baris, _, _, gagal = tarik_semua(DOMAIN_NASIONAL, int(v["var_id"]))
+                    except Exception as e:
+                        st.error(f"Gagal menarik tabel {v['var_id']}: {aman(e)}")
+                    else:
+                        indo = [b for b in baris if tingkat_wilayah(b["kode_vervar"], b["vervar"]) == "Indonesia"]
+                        if indo:
+                            simpan[kunci] = {"var_id": int(v["var_id"]), "judul": v["title"], "meta": meta,
+                                             "rows": indo, "gagal": gagal}
+                        else:
+                            simpan.pop(kunci, None)
+                            st.warning("Tabel ini tidak memuat baris Indonesia. Tidak ada yang ditambahkan.")
+        ada = simpan.get(kunci)
+        if ada:
+            st.success(f"Angka Indonesia ditambahkan dari tabel {ada['var_id']}: {ada['judul']}")
+            if ada["gagal"]:
+                st.warning("Sebagian periode tabel pembanding gagal ditarik: "
+                           + "; ".join(t for t, _ in ada["gagal"]))
+            if st.button("Hapus angka Indonesia tambahan", key=f"bps_indo_hapus_{kunci}"):
+                simpan.pop(kunci, None)
+                st.rerun()
+    ada = simpan.get(kunci)
+    if not ada:
+        return None, None
+    d, dims = susun_dataframe(ada["rows"], ada["meta"])
+    d = d.rename(columns={dims[0]: nama_ver})
+    d[nama_ver] = f"INDONESIA (tabel {ada['var_id']})"   # label penanda asal; nilai tidak diubah
+    d["Tingkat"] = "Indonesia"
+    d["Indikator"] = ada["judul"]
+    d["ID Variabel"] = ada["var_id"]
+    return d, ada
+
+
+def halaman_gabung(provinsi: list) -> None:
+    """Opsi gabung: cari satu kata kunci di setiap provinsi, pengguna memilih satu tabel per provinsi,
+    lalu semua tabel ditarik penuh dan ditumpuk. Tidak ada tabel yang dipilih otomatis; tiap baris
+    menyimpan domain, ID tabel, judul, dan satuan asalnya. Nilai tidak diubah."""
+    st.subheader("1. Gabung Tabel Kabupaten/Kota dari Setiap Provinsi")
+    st.markdown(
+        "Untuk indikator yang tidak punya tabel nasional per kab/kota (contoh: IPM metode baru), setiap "
+        f"BPS provinsi menerbitkan tabelnya sendiri. Kata kunci dicari di {len(provinsi)} provinsi, lalu "
+        "**Anda memilih sendiri** satu tabel untuk tiap provinsi."
+    )
+    st.warning(
+        "Judul, metode, satuan, dan rentang tahun tabel tiap provinsi bisa berbeda (contoh: *Metode Lama* vs "
+        "*Metode Baru*, atau UHH hasil SP2020). Aplikasi tidak menyamakan apa pun; periksa tabel ringkasan "
+        "setelah penarikan."
+    )
+    kw = st.text_input("🔍 Kata kunci judul (dicari di setiap provinsi):", key="bps_gabung_kw",
+                       placeholder="Contoh: indeks pembangunan manusia").strip()
+    if not kw:
+        st.info("Ketik kata kunci untuk mulai.")
+        return
+    if st.button(f"🔎 Cari di {len(provinsi)} provinsi", key="bps_gabung_cari_btn"):
+        per, gagal = {}, []
+        bar = st.progress(0.0, text="Memulai pencarian...")
+        for i, prov in enumerate(provinsi):
+            bar.progress(i / len(provinsi), text=f"Mencari di {prov['nama']} ({i + 1}/{len(provinsi)})...")
+            try:
+                per[prov["kode"]] = sorted(cari_variabel(prov["kode"], 0, kw), key=lambda v: (v["title"] or "").lower())
+            except Exception as e:
+                gagal.append((prov["nama"], aman(e)[:200]))
+        bar.empty()
+        st.session_state["bps_gabung_cari"] = {"kw": kw, "per": per, "gagal": gagal}
+    cari = st.session_state.get("bps_gabung_cari")
+    if not cari or cari["kw"] != kw:
+        st.info(f"Klik tombol cari untuk mencari \"{kw}\" di setiap provinsi.")
+        return
+    if cari["gagal"]:
+        st.error("Pencarian gagal di provinsi berikut; klik cari lagi untuk mencoba ulang:\n\n"
+                 + "\n".join(f"- {n}: {m}" for n, m in cari["gagal"]))
+    ada_tabel = sum(1 for v in cari["per"].values() if v)
+    st.success(f"Ditemukan tabel di **{ada_tabel}** dari {len(provinsi)} provinsi.")
+    saring = st.text_input("Saring judul hasil (opsional, contoh: metode baru):", key="bps_gabung_saring").strip().lower()
+
+    st.markdown("**Pilih satu tabel per provinsi** (biarkan *(lewati)* bila tidak ada yang sesuai):")
+    pilihan = {}
+    kolom = st.columns(2)
+    for i, prov in enumerate(provinsi):
+        daftar = [v for v in cari["per"].get(prov["kode"], []) if saring in (v["title"] or "").lower()]
+        with kolom[i % 2]:
+            if not daftar:
+                st.caption(f"**{prov['nama']}**: tidak ada tabel yang cocok.")
+                continue
+            v = st.selectbox(
+                f"{prov['nama']} ({prov['kode']})", [None] + daftar, key=f"bps_gabung_{prov['kode']}",
+                format_func=lambda v: "(lewati)" if v is None else f"{v['title']} | ID {v['var_id']}",
+            )
+            if v is not None:
+                pilihan[prov["kode"]] = (prov, v)
+
+    st.subheader("2. Penarikan dan Penggabungan")
+    st.caption("Setiap tabel ditarik penuh, seluruh periode yang tersedia. Penarikan bisa beberapa menit karena "
+               "batas laju API BPS (sekitar 60 panggilan per menit).")
+    if st.button(f"📊 Tarik & gabung {len(pilihan)} tabel (Live API)", type="primary",
+                 disabled=not pilihan, key="bps_gabung_tarik"):
+        bagian, ringkas, sumber = [], [], []
+        status = st.empty()
+        for j, (kode, (prov, v)) in enumerate(pilihan.items()):
+            status.caption(f"Tabel {j + 1}/{len(pilihan)}: {prov['nama']} · ID {v['var_id']}")
+            baris_ringkas = {"Provinsi": prov["nama"], "Domain": kode, "ID Variabel": int(v["var_id"]),
+                             "Judul tabel": v["title"], "Satuan": v.get("unit") or "-"}
+            try:
+                meta, baris, periode, kosong, gagal = tarik_semua(kode, int(v["var_id"]))
+            except Exception as e:
+                ringkas.append({**baris_ringkas, "Periode": "-", "Observasi": 0, "Catatan": f"Gagal: {aman(e)[:150]}"})
+                continue
+            satuan = ((meta or {}).get("var") or {}).get("unit") or v.get("unit") or "-"
+            catatan = "; ".join([f"periode gagal: {t}" for t, _ in gagal] + [f"tanpa data: {t}" for t in kosong])
+            ringkas.append({**baris_ringkas, "Satuan": satuan,
+                            "Periode": f"{periode[0][1]}–{periode[-1][1]}" if periode else "-",
+                            "Observasi": len(baris), "Catatan": catatan or "lengkap"})
+            if not baris:
+                continue
+            d, dims = susun_dataframe(baris, meta)
+            d = d.rename(columns={dims[0]: "Wilayah / Dimensi Vertikal"})
+            d.insert(1, "Label Dimensi Vertikal (asli BPS)", dims[0])
+            if "Tingkat" not in d.columns:
+                d.insert(2, "Tingkat", "")
+            d["Satuan"] = satuan
+            d["Indikator"] = v["title"]
+            d["ID Variabel"] = int(v["var_id"])
+            d["Domain Sumber"] = kode
+            d["Provinsi Sumber"] = prov["nama"]
+            d["URL Tabel"] = url_bps(int(v["var_id"]), v["title"], prov["url"])
+            bagian.append(d)
+            sumber.append({"judul": v["title"], "kode": f"{kode}-{v['var_id']}", "url": d["URL Tabel"].iloc[0],
+                           "tahun_sumber": (meta or {}).get("last_update"), "provinsi": prov["nama"]})
+        status.empty()
+        st.session_state["bps_gabung"] = {
+            "kw": kw, "ringkas": ringkas, "sumber": sumber,
+            "df": pd.concat(bagian, ignore_index=True) if bagian else None,
+        }
+
+    hasil = st.session_state.get("bps_gabung")
+    if not hasil:
+        return
+    st.divider()
+    st.markdown(f"**Hasil gabungan untuk kata kunci** \"{hasil['kw']}\"")
+    st.dataframe(pd.DataFrame(hasil["ringkas"]), width="stretch", hide_index=True)
+    df = hasil["df"]
+    if df is None:
+        st.warning("Tidak ada observasi yang berhasil ditarik.")
+        return
+    satuan_unik = sorted(df["Satuan"].astype(str).unique())
+    if len(satuan_unik) > 1:
+        st.warning("Satuan berbeda antar tabel: " + ", ".join(satuan_unik) + ". Jangan dibandingkan langsung.")
+    st.caption("Cakupan wilayah gabungan menurut kode BPS: " + teks_cakupan(
+        df.assign(**{"Kode Dimensi Vertikal": df["Domain Sumber"] + ":" + df["Kode Dimensi Vertikal"].astype(str)})))
+    df_indo, info_indo = tambah_indonesia("gabung", "Wilayah / Dimensi Vertikal")
+    if not (df["Tingkat"] == "Indonesia").any() and df_indo is None:
+        st.caption("Tabel provinsi tidak memuat angka Indonesia. Aplikasi tidak menghitungnya sendiri.")
+    semua = pd.concat([df, df_indo], ignore_index=True) if df_indo is not None else df
+    semua = semua[[c for c in semua.columns if c != "_urut"]]
+
+    c1, c2 = st.columns(2)
+    c1.download_button("📥 Unduh CSV gabungan", semua.to_csv(index=False).encode("utf-8"),
+                       "BPS_gabung_kabkota.csv", "text/csv", key="dl_bps_gabung_csv", on_click="ignore")
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        semua.to_excel(w, index=False, sheet_name="Data")
+        pd.DataFrame(hasil["ringkas"]).to_excel(w, index=False, sheet_name="Sumber")
+    c2.download_button("📊 Unduh Excel gabungan (dengan lembar Sumber)", buf.getvalue(), "BPS_gabung_kabkota.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                       key="dl_bps_gabung_xl", on_click="ignore")
+
+    with st.expander(f"📚 Sitasi semua tabel ({len(hasil['sumber']) + (1 if info_indo else 0)} tabel)"):
+        daftar_sitasi = [dict(penulis="Badan Pusat Statistik", judul=s["judul"], kode=s["kode"],
+                              tahun_sumber=s["tahun_sumber"], url=s["url"]) for s in hasil["sumber"]]
+        if info_indo:
+            daftar_sitasi.append(dict(penulis="Badan Pusat Statistik", judul=info_indo["judul"],
+                                      kode=str(info_indo["var_id"]),
+                                      tahun_sumber=(info_indo["meta"] or {}).get("last_update"),
+                                      url=url_bps(info_indo["var_id"], info_indo["judul"])))
+        teks = [buat_sitasi(**x) for x in daftar_sitasi]
+        teks = [t for t in teks if t]
+        t_apa, t_bib = st.tabs(["APA (Indonesia)", "BibTeX"])
+        t_apa.code("\n\n".join(t[0] for t in teks), language=None, wrap_lines=True)
+        t_bib.code("\n\n".join(t[2] for t in teks), language="latex")
+
+    st.caption("Grafik tidak dibuat untuk gabungan karena variabel turunan dan satuan tiap provinsi bisa berbeda. "
+               "Gunakan unduhan untuk analisis.")
+    with st.expander("📋 Tabel gabungan lengkap"):
+        tampil = semua.copy()
+        tampil["Nilai (angka)"] = tampil["Nilai (angka)"].map(lambda v: "" if pd.isna(v) else repr(float(v)))
+        st.dataframe(tampil, width="stretch", hide_index=True)
+
+
 # --- Pilihan wilayah: nasional (bawaan), provinsi, atau kabupaten/kota. Daftar wilayah dari API domain BPS.
 def jenis_kabkota(kode: str, situs: str) -> str:
     """'Kabupaten' atau 'Kota' untuk satu kode wilayah. API domain BPS hanya mengirim nama (contoh: 'Bandung'
@@ -324,10 +578,27 @@ def _label_wilayah(w: dict) -> str:
     return f"{nama_lengkap(w)} ({w['kode']} · {situs})" if situs else f"{nama_lengkap(w)} ({w['kode']})"
 
 
-TINGKAT = ["Nasional", "Provinsi", "Kabupaten/Kota"]
+TINGKAT = ["Nasional", "Provinsi", "Kabupaten/Kota", "Seluruh Kab/Kota"]
+CARA = ["Tabel nasional BPS", "Gabung tabel 34 provinsi"]
 tingkat = st.radio("Tingkat wilayah:", TINGKAT, horizontal=True, key="bps_tingkat")
+semua_kab = tingkat == "Seluruh Kab/Kota"
+if semua_kab:
+    cara = st.radio(
+        "Sumber data seluruh kab/kota:", CARA, horizontal=True, key="bps_cara",
+        captions=["Satu tabel resmi berisi semua kab/kota. Paling aman.",
+                  "Anda memilih sendiri satu tabel per provinsi, lalu digabung."],
+    )
+    if cara == CARA[1]:
+        try:
+            with st.spinner("Memuat daftar provinsi BPS..."):
+                daftar_prov = sorted(muat_wilayah("prov"), key=lambda w: w["kode"])
+        except Exception as e:
+            st.error(f"Gagal memuat daftar wilayah BPS: {aman(e)}")
+            st.stop()
+        halaman_gabung(daftar_prov)
+        st.stop()
 wilayah = {"kode": DOMAIN_NASIONAL, "nama": "Indonesia", "url": URL_NASIONAL}
-if tingkat != "Nasional":
+if tingkat in ("Provinsi", "Kabupaten/Kota"):
     try:
         with st.spinner("Memuat daftar wilayah BPS..."):
             provinsi = muat_wilayah("prov")
@@ -364,11 +635,19 @@ except Exception as e:
     st.error(f"Gagal memuat daftar subjek BPS: {aman(e)}")
     st.stop()
 
-st.subheader(f"1. Pencarian Tabel Dinamis BPS ({'Nasional' if nasional else nama_lengkap(wilayah)})")
-st.markdown(
-    "Pilih subjek, ketik kata kunci, atau keduanya. Pencarian dilakukan oleh server BPS dan hanya mencocokkan "
-    "**judul berbahasa Indonesia** (contoh: *inflasi*, *kemiskinan*, *pengangguran*, *penduduk*)."
-)
+if semua_kab:
+    st.subheader("1. Pencarian Tabel Nasional BPS Berisi Kabupaten/Kota")
+    st.markdown(
+        "Daftar berisi tabel **nasional** BPS yang judulnya memuat kata *kab* (kabupaten, kab/kota), dicari oleh "
+        "server BPS. Kata kunci di bawah menyaring judul daftar itu (contoh: *kemiskinan*, *harapan hidup*, "
+        "*penduduk*). Cakupan wilayah tiap tabel ditampilkan setelah data ditarik."
+    )
+else:
+    st.subheader(f"1. Pencarian Tabel Dinamis BPS ({'Nasional' if nasional else nama_lengkap(wilayah)})")
+    st.markdown(
+        "Pilih subjek, ketik kata kunci, atau keduanya. Pencarian dilakukan oleh server BPS dan hanya mencocokkan "
+        "**judul berbahasa Indonesia** (contoh: *inflasi*, *kemiskinan*, *pengangguran*, *penduduk*)."
+    )
 
 c_sub, c_kw = st.columns([1.2, 2])
 peta_subjek = {s["id"]: s for s in subjek}
@@ -378,13 +657,15 @@ subjek_pilih = c_sub.selectbox(
 )
 keyword = c_kw.text_input("🔍 Kata kunci judul (Bahasa Indonesia):", placeholder="Contoh: inflasi · kemiskinan · pengangguran").strip()
 
-if not subjek_pilih and not keyword:
+if not semua_kab and not subjek_pilih and not keyword:
     st.info("Pilih subjek atau ketik kata kunci untuk mulai mencari tabel.")
     st.stop()
 
 try:
     with st.spinner("Mencari tabel di katalog BPS..."):
-        hasil_cari = cari_variabel(domain, int(subjek_pilih), keyword)
+        hasil_cari = cari_variabel(domain, int(subjek_pilih), "kab" if semua_kab else keyword)
+    if semua_kab and keyword:
+        hasil_cari = [v for v in hasil_cari if keyword.lower() in (v["title"] or "").lower()]
 except Exception as e:
     st.error(f"Gagal memuat katalog tabel BPS: {aman(e)}")
     st.stop()
@@ -474,6 +755,13 @@ if hasil:
         df["ID Variabel"] = hasil["var_id"]
         nama_ver = dim_cols[0]
         st.success(f"Berhasil menarik **{len(df)}** observasi dari {hasil['n_periode']} periode tahun BPS.")
+        df_indo = info_indo = None
+        if "Tingkat" in df.columns:
+            st.caption("Cakupan wilayah menurut kode BPS di tabel ini: " + teks_cakupan(df))
+            if not (df["Tingkat"] == "Indonesia").any():
+                st.info("Tabel ini tidak memuat angka Indonesia dari BPS. Aplikasi tidak menghitungnya sendiri "
+                        "dari kab/kota, karena penjumlahan atau rata-rata biasa bisa salah.")
+                df_indo, info_indo = tambah_indonesia(f"{h_domain}_{hasil['var_id']}", nama_ver)
         st.markdown(f"🔗 **Halaman Resmi BPS:** [{hasil['judul']}]({url_bps(hasil['var_id'], hasil['judul'], h_situs)})")
 
         # --- Pilihan dimensi: tanpa rata-rata ---
@@ -486,17 +774,29 @@ if hasil:
                 dim_tetap.append(f"{c} = {nilai[0]}")
                 continue
             bawaan = nilai
-            if c == nama_ver and h_nasional:
-                baris_indonesia = [v for v in nilai if v.strip().upper() == "INDONESIA"]
-                bawaan = baris_indonesia if baris_indonesia else nilai
+            if c == nama_ver:
+                if "Tingkat" in df.columns:
+                    baris_indonesia = sorted(df.loc[df["Tingkat"] == "Indonesia", c].unique(), key=str)
+                else:
+                    baris_indonesia = [v for v in nilai if v.strip().upper() == "INDONESIA"]
+                if baris_indonesia:
+                    bawaan = baris_indonesia
+                elif len(nilai) > BATAS_GARIS_BAWAAN:
+                    bawaan = nilai[:BATAS_GARIS_BAWAAN]
+                    st.caption(f"Grafik awal menampilkan {BATAS_GARIS_BAWAAN} dari {len(nilai)} pilihan {c}. "
+                               "Tambah atau hapus di kotak ini; unduhan semua wilayah tetap berisi seluruhnya.")
             with kolom_w[i % 3]:
                 pilih_dim = st.multiselect(c, nilai, default=bawaan, key=f"bps_dim_{h_domain}_{hasil['var_id']}_{c}")
             mask &= df[c].isin(pilih_dim)
         if dim_tetap:
             st.caption("Dimensi bernilai tunggal: " + " · ".join(dim_tetap))
 
-        df_view = df[mask].copy()
-        st.caption(f"Menampilkan {len(df_view)} dari {len(df)} observasi tabel ini.")
+        df_utama = df[mask].copy()
+        df_view = pd.concat([df_utama, df_indo], ignore_index=True) if df_indo is not None else df_utama
+        df_semua = pd.concat([df, df_indo], ignore_index=True) if df_indo is not None else df
+        st.caption(f"Menampilkan {len(df_utama)} dari {len(df)} observasi tabel ini"
+                   + (f", ditambah {len(df_indo)} observasi Indonesia dari tabel {info_indo['var_id']}."
+                      if df_indo is not None else "."))
 
         if df_view.empty:
             st.warning("Tidak ada observasi untuk kombinasi dimensi yang dipilih.")
@@ -519,8 +819,8 @@ if hasil:
             c2.download_button("📊 Unduh Excel (tampilan terpilih)", buf.getvalue(), f"BPS{akhiran}_{hasil['var_id']}.xlsx",
                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                key="dl_bps_xl", on_click="ignore")
-            c3.download_button("📥 Unduh CSV (semua dimensi)",
-                               df[[c for c in df.columns if c != "_urut"]].to_csv(index=False).encode("utf-8"),
+            c3.download_button("📥 Unduh CSV (semua wilayah & dimensi)",
+                               df_semua[[c for c in df_semua.columns if c != "_urut"]].to_csv(index=False).encode("utf-8"),
                                f"BPS{akhiran}_{hasil['var_id']}_semua_dimensi.csv", "text/csv",
                                key="dl_bps_csv_all", on_click="ignore")
 
@@ -532,23 +832,31 @@ if hasil:
                 url=url_bps(hasil["var_id"], hasil["judul"], h_situs),
             )
             tampilkan_sitasi(**sitasi_bps)
+            if info_indo:
+                st.caption(f"Sitasi tabel pembanding Indonesia (ID {info_indo['var_id']}):")
+                tampilkan_sitasi(
+                    penulis="Badan Pusat Statistik", judul=info_indo["judul"], kode=str(info_indo["var_id"]),
+                    tahun_sumber=(info_indo["meta"] or {}).get("last_update"),
+                    url=url_bps(info_indo["var_id"], info_indo["judul"]),
+                )
+                st.caption("Keranjang hanya memuat tabel utama, agar satu seri tetap punya satu sitasi.")
             # Keranjang: periode turunan ikut ke label waktu bila lebih dari satu, seperti di grafik.
             # Dimensi yang tersisa (wilayah dan variabel turunan) digabung jadi satu teks. Nilai tidak diubah.
-            banyak_periode = df_view["Periode"].nunique() > 1
+            banyak_periode = df_utama["Periode"].nunique() > 1
             dim_keranjang = [c for c in dim_cols if c != "Periode"]
             tombol_tambah(
                 sumber="BPS", kode=str(hasil["var_id"]) if h_nasional else f"{h_domain}-{hasil['var_id']}",
                 indikator=hasil["judul"] if h_nasional else f"{hasil['judul']} [{hasil.get('wilayah')}]",
                 frekuensi=("Per periode turunan BPS" if banyak_periode
-                           else str(df_view["Periode"].iloc[0] or "-")),
+                           else str(df_utama["Periode"].iloc[0] or "-")),
                 data=pd.DataFrame({
-                    "Periode": (df_view["Tahun"] + " " + df_view["Periode"]) if banyak_periode else df_view["Tahun"],
+                    "Periode": (df_utama["Tahun"] + " " + df_utama["Periode"]) if banyak_periode else df_utama["Tahun"],
                     "Dimensi": (
-                        df_view[dim_keranjang].apply(
+                        df_utama[dim_keranjang].apply(
                             lambda r: " · ".join(f"{c}={r[c]}" for c in dim_keranjang), axis=1)
                         if dim_keranjang else "(tidak ada)"
                     ),
-                    "Nilai": df_view["Nilai (angka)"],
+                    "Nilai": df_utama["Nilai (angka)"],
                 }),
                 sitasi=sitasi_bps, key="tambah_bps",
             )
