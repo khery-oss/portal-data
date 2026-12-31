@@ -34,4 +34,4 @@ jobs:
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           BPS_API_KEY: ${{ secrets.BPS_API_KEY }}
-        run: python scripts/probe_bps_domain.py
+        run: python scripts/cek_sumber_data.py
