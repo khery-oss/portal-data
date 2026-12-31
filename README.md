@@ -11,7 +11,7 @@ sebagai grafik, tabel, sitasi APA/BibTeX, dan dapat diunduh (CSV/Excel) atau dik
 | World Bank (WDI) | World Development Indicators API | API langsung |
 | FRED | Federal Reserve Bank of St. Louis | API, butuh `FRED_API_KEY` |
 | UN SDG | UN Statistics Division SDG API | API langsung |
-| BPS | Badan Pusat Statistik Web API | API, butuh `BPS_API_KEY` |
+| BPS | Badan Pusat Statistik Web API (nasional, provinsi, kabupaten/kota) | API, butuh `BPS_API_KEY` |
 | WHO | Global Health Observatory (GHO) OData API | API langsung |
 | V-Dem | Varieties of Democracy | Berkas lokal `vdem_data_IDN.csv` + `vdem_codebook.csv` |
 | Digital Society & Economy | Global Findex, DSP | API World Bank (Findex) + berkas lokal `data/DSP_CY_IDN.csv` (DSP) |

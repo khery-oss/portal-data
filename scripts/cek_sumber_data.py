@@ -81,6 +81,27 @@ def data_bps():
     return _wajib_isi(isi[1] if isinstance(isi, list) and len(isi) > 1 else None, "Daftar subjek BPS")
 
 
+def wilayah_bps():
+    """Daftar provinsi dan kab/kota dari API domain BPS: kode 4 angka, dan setiap kab/kota punya provinsi
+    (halaman BPS mengelompokkan kab/kota menurut dua angka pertama kodenya)."""
+    daftar = {}
+    for jenis in ("prov", "kab"):
+        js = _json("https://webapi.bps.go.id/v1/api/domain", "BPS", params={"type": jenis, "key": KUNCI["BPS_API_KEY"]})
+        if str(js.get("status", "")).lower() == "error":
+            raise RuntimeError(f"BPS menolak permintaan: {str(js.get('message'))[:100]}")
+        isi = js.get("data")
+        daftar[jenis] = [str(b.get("domain_id")) for b in (isi[1] if isinstance(isi, list) and len(isi) > 1 else [])]
+        _wajib_isi(daftar[jenis], f"Daftar wilayah BPS ({jenis})")
+    aneh = [k for k in daftar["prov"] + daftar["kab"] if not (len(k) == 4 and k.isdigit())]
+    if aneh:
+        raise RuntimeError(f"Kode wilayah tidak berbentuk 4 angka: {aneh[:5]}")
+    prov = {k[:2] for k in daftar["prov"]}
+    yatim = [k for k in daftar["kab"] if k[:2] not in prov]
+    if yatim:
+        raise RuntimeError(f"Kab/kota tanpa provinsi di daftar: {yatim[:5]}")
+    return f"{len(daftar['prov'])} provinsi, {len(daftar['kab'])} kab/kota"
+
+
 def halaman(berkas):
     def cek():
         at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=600)
@@ -107,6 +128,7 @@ CEK = [
     ("UN SDG", "Data", data_un_sdg, None),
     ("BPS", "Halaman", halaman("5_🏛️_BPS.py"), "BPS_API_KEY"),
     ("BPS", "Data", data_bps, "BPS_API_KEY"),
+    ("BPS", "Wilayah", wilayah_bps, "BPS_API_KEY"),
     ("WHO", "Halaman", halaman("6_🏥_WHO.py"), None),
     ("WHO", "Data", data_who, None),
     ("Digital Society", "Halaman", halaman("8_💻_Digital_Society_and_Economy.py"), None),
