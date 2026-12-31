@@ -17,7 +17,7 @@ st.set_page_config(page_title="BPS Explorer - IndoEcon", layout="wide")
 
 st.title("🏛️ BPS (Badan Pusat Statistik) - Statistik Resmi Indonesia")
 st.markdown(
-    "Eksplorasi tabel dinamis resmi **BPS - Statistics Indonesia** tingkat nasional melalui **BPS WebAPI** "
+    "Eksplorasi tabel dinamis resmi **BPS - Statistics Indonesia** tingkat nasional, provinsi, dan kabupaten/kota melalui **BPS WebAPI** "
     "secara *real-time* (*100% Live API*). Katalog, angka, satuan, dan sumber seluruhnya berasal dari API, "
     "tanpa pembulatan dan tanpa pembatasan tahun."
 )
@@ -36,8 +36,9 @@ except (KeyError, FileNotFoundError):
     )
     st.stop()
 
-BASE = "https://webapi.bps.go.id/v1/api/list"
-DOMAIN = "0000"          # domain nasional BPS
+BASE_API = "https://webapi.bps.go.id/v1/api"
+DOMAIN_NASIONAL = "0000"  # domain nasional BPS; provinsi dan kab/kota punya kode domain 4 angka sendiri
+URL_NASIONAL = "https://www.bps.go.id"
 MAKS_TAHUN = 3           # batas API: jumlah periode (th) per panggilan data
 JEDA_DETIK = 1.1         # jeda setelah setiap panggilan ke server (batas laju API sekitar 60 panggilan per menit)
 BATAS_WAKTU = 45         # detik per percobaan
@@ -62,12 +63,13 @@ def _tunggu_429_bps(r) -> float:
     return (float(js.get("retry_after") or 60) if isinstance(js, dict) else 60.0) + 1
 
 
-def bps_get(**params) -> dict:
-    """GET ke BPS WebAPI. Kunci dikirim lewat params; pesan error tidak memuat URL.
+def bps_get(ujung: str = "list", **params) -> dict:
+    """GET ke BPS WebAPI (ujung 'list' untuk katalog dan data, 'domain' untuk daftar wilayah).
+    Kunci dikirim lewat params; pesan error tidak memuat URL.
     Mengulang untuk timeout, koneksi putus, HTTP 5xx, dan menunggu retry_after saat HTTP 429."""
     p = {"key": BPS_API_KEY, **params}
     r = _get_api(
-        BASE, nama_sumber="BPS", params=p, timeout=BATAS_WAKTU, maks_percobaan=MAX_RETRY,
+        f"{BASE_API}/{ujung}", nama_sumber="BPS", params=p, timeout=BATAS_WAKTU, maks_percobaan=MAX_RETRY,
         tunggu_429=_tunggu_429_bps, maks_429=MAKS_429,
     )
     try:
@@ -82,9 +84,9 @@ def bps_get(**params) -> dict:
     return js
 
 
-def semua_halaman(**params) -> list:
+def semua_halaman(ujung: str = "list", **params) -> list:
     """Mengumpulkan semua halaman daftar. Jumlah baris harus sama dengan total dari API."""
-    js = bps_get(page=1, **params)
+    js = bps_get(ujung, page=1, **params)
     if js.get("data-availability") == "list-not-available":
         return []
     d = js.get("data")
@@ -92,7 +94,7 @@ def semua_halaman(**params) -> list:
         raise RuntimeError("[Format] Bentuk respons daftar tidak dikenali.")
     meta, baris = d[0], list(d[1])
     for halaman in range(2, int(meta.get("pages", 1)) + 1):
-        jh = bps_get(page=halaman, **params)
+        jh = bps_get(ujung, page=halaman, **params)
         dh = jh.get("data")
         if not (isinstance(dh, list) and len(dh) == 2 and isinstance(dh[1], list)):
             raise RuntimeError(f"[Format] Halaman {halaman} tidak dikenali.")
@@ -104,9 +106,25 @@ def semua_halaman(**params) -> list:
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def muat_subjek() -> list:
-    """Daftar subjek live. Gagal = exception (tidak ikut di-cache)."""
-    baris = semua_halaman(model="subject", domain=DOMAIN)
+def muat_wilayah(jenis: str) -> list:
+    """Daftar wilayah live dari API domain BPS. jenis: 'prov' atau 'kab' (kabupaten dan kota).
+    Kode domain harus 4 angka; bila tidak, daftar ditolak, bukan ditebak."""
+    baris = semua_halaman("domain", type=jenis)
+    hasil = []
+    for b in baris:
+        kode = str(b.get("domain_id") or "")
+        if not (len(kode) == 4 and kode.isdigit()):
+            raise RuntimeError(f"Kode wilayah '{kode}' dari API tidak berbentuk 4 angka. Daftar wilayah ditolak.")
+        hasil.append({"kode": kode, "nama": b.get("domain_name") or kode, "url": b.get("domain_url") or ""})
+    if not hasil:
+        raise RuntimeError("Daftar wilayah BPS kosong.")
+    return hasil
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def muat_subjek(domain: str) -> list:
+    """Daftar subjek live untuk satu wilayah. Gagal = exception (tidak ikut di-cache)."""
+    baris = semua_halaman(model="subject", domain=domain)
     hasil = [
         {"id": b["sub_id"], "judul": b.get("title") or str(b["sub_id"]), "kategori": b.get("subcat")}
         for b in baris if b.get("sub_id") is not None
@@ -117,9 +135,9 @@ def muat_subjek() -> list:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cari_variabel(subjek_id: int, keyword: str) -> list:
-    """Katalog variabel (tabel dinamis) live, disaring oleh API menurut subjek dan kata kunci."""
-    prm = {"model": "var", "domain": DOMAIN}
+def cari_variabel(domain: str, subjek_id: int, keyword: str) -> list:
+    """Katalog variabel (tabel dinamis) live satu wilayah, disaring oleh API menurut subjek dan kata kunci."""
+    prm = {"model": "var", "domain": domain}
     if subjek_id:
         prm["subject"] = subjek_id
     if keyword:
@@ -135,9 +153,9 @@ def cari_variabel(subjek_id: int, keyword: str) -> list:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def daftar_periode(var_id: int) -> list:
+def daftar_periode(domain: str, var_id: int) -> list:
     """Semua periode (th_id, label) yang tersedia untuk satu variabel, urut dari terlama."""
-    baris = semua_halaman(model="th", domain=DOMAIN, var=var_id)
+    baris = semua_halaman(model="th", domain=domain, var=var_id)
     periode = sorted(((b["th_id"], str(b.get("th"))) for b in baris if b.get("th_id") is not None))
     return periode
 
@@ -187,11 +205,11 @@ def bongkar(js: dict, var_id: int) -> dict:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def tarik_data(var_id: int, th_ids: tuple) -> dict:
+def tarik_data(domain: str, var_id: int, th_ids: tuple) -> dict:
     """Satu panggilan data: maksimal MAKS_TAHUN periode. Gagal = exception (tidak ikut di-cache)."""
     if len(th_ids) > MAKS_TAHUN:
         raise RuntimeError(f"Maksimal {MAKS_TAHUN} periode per panggilan.")
-    js = bps_get(model="data", domain=DOMAIN, var=var_id, th=";".join(str(t) for t in th_ids))
+    js = bps_get(model="data", domain=domain, var=var_id, th=";".join(str(t) for t in th_ids))
     return bongkar(js, var_id)
 
 
@@ -208,17 +226,18 @@ def bersihkan_html(teks) -> str:
     return t.strip()
 
 
-def url_bps(var_id: int, judul: str) -> str:
+def url_bps(var_id: int, judul: str, situs: str = URL_NASIONAL) -> str:
     """Tautan halaman tabel dinamis di situs resmi BPS. Kode halaman = base64 dari '<ID variabel>#2';
-    bagian akhir (slug) hanya hiasan dan tidak menentukan halaman."""
+    bagian akhir (slug) hanya hiasan dan tidak menentukan halaman. Situs daerah memakai alamat
+    domain_url yang dikirim API domain (contoh: https://jateng.bps.go.id)."""
     kode = base64.b64encode(f"{var_id}#2".encode()).decode()
     slug = re.sub(r"[^a-z0-9]+", "-", str(judul).lower()).strip("-") or "tabel"
-    return f"https://www.bps.go.id/id/statistics-table/2/{kode}/{slug}.html"
+    return f"{(situs or URL_NASIONAL).rstrip('/')}/id/statistics-table/2/{kode}/{slug}.html"
 
 
-def tarik_semua(var_id: int):
+def tarik_semua(domain: str, var_id: int):
     """Menarik seluruh periode, tiga periode per panggilan. Mengembalikan (meta, baris, periode, kosong, gagal)."""
-    periode = daftar_periode(var_id)
+    periode = daftar_periode(domain, var_id)
     if not periode:
         return None, [], periode, [], []
     label_th = dict(periode)
@@ -230,7 +249,7 @@ def tarik_semua(var_id: int):
         tahun_teks = ", ".join(label_th[t] for t in kel)
         bar.progress(i / len(kelompok), text=f"Menarik periode {tahun_teks} ({i + 1}/{len(kelompok)})...")
         try:
-            hasil = tarik_data(var_id, kel)
+            hasil = tarik_data(domain, var_id, kel)
         except Exception as e:
             gagal.append((tahun_teks, aman(e)[:200]))
             continue
@@ -275,14 +294,77 @@ def susun_dataframe(rows: list, meta: dict):
 # =============================================================================
 # 2. KATALOG LIVE & PEMILIHAN VARIABEL
 # =============================================================================
+# --- Pilihan wilayah: nasional (bawaan), provinsi, atau kabupaten/kota. Daftar wilayah dari API domain BPS.
+def jenis_kabkota(kode: str, situs: str) -> str:
+    """'Kabupaten' atau 'Kota' untuk satu kode wilayah. API domain BPS hanya mengirim nama (contoh: 'Bandung'
+    untuk Kabupaten Bandung 3204 dan Kota Bandung 3273), jadi jenisnya dibaca dari dua penanda resmi BPS:
+    1) kode wilayah: dua angka terakhir 01-69 kabupaten, 71-99 kota;
+    2) alamat situs BPS daerahnya: ...kab.bps.go.id atau ...kota.bps.go.id.
+    Jenis hanya ditulis bila keduanya sepakat; bila tidak, dikosongkan, bukan ditebak."""
+    if len(kode) != 4 or not kode.isdigit() or kode.endswith("00"):
+        return ""
+    menurut_kode = "Kota" if int(kode[2:]) >= 71 else "Kabupaten"
+    host = re.sub(r"^https?://", "", situs or "").split("/")[0].split(".")[0].lower()
+    menurut_situs = "Kota" if host.endswith("kota") else ("Kabupaten" if host.endswith("kab") else "")
+    return menurut_kode if menurut_kode == menurut_situs else ""
+
+
+def nama_lengkap(w: dict) -> str:
+    """Nama dari API, diawali jenis kabupaten/kota bila diketahui (tidak diulang bila nama sudah memuatnya)."""
+    jenis = jenis_kabkota(w["kode"], w["url"])
+    if not jenis or w["nama"].lower().startswith(jenis.lower() + " "):
+        return w["nama"]
+    return f"{jenis} {w['nama']}"
+
+
+def _label_wilayah(w: dict) -> str:
+    """Nama lengkap, kode, dan alamat situs, agar nama kembar tetap terbedakan
+    (contoh: Kabupaten Bandung 3204 bandungkab vs Kota Bandung 3273 bandungkota)."""
+    situs = re.sub(r"^https?://", "", w["url"]).rstrip("/")
+    return f"{nama_lengkap(w)} ({w['kode']} · {situs})" if situs else f"{nama_lengkap(w)} ({w['kode']})"
+
+
+TINGKAT = ["Nasional", "Provinsi", "Kabupaten/Kota"]
+tingkat = st.radio("Tingkat wilayah:", TINGKAT, horizontal=True, key="bps_tingkat")
+wilayah = {"kode": DOMAIN_NASIONAL, "nama": "Indonesia", "url": URL_NASIONAL}
+if tingkat != "Nasional":
+    try:
+        with st.spinner("Memuat daftar wilayah BPS..."):
+            provinsi = muat_wilayah("prov")
+            kabkota = muat_wilayah("kab") if tingkat == "Kabupaten/Kota" else []
+    except Exception as e:
+        st.error(f"Gagal memuat daftar wilayah BPS: {aman(e)}")
+        st.stop()
+    provinsi = sorted(provinsi, key=lambda w: w["kode"])
+    c_prov, c_kab = st.columns(2)
+    prov = c_prov.selectbox("Provinsi:", provinsi, format_func=_label_wilayah, key="bps_prov")
+    wilayah = prov
+    if tingkat == "Kabupaten/Kota":
+        # Dua angka pertama kode kab/kota adalah kode provinsinya (aturan kode wilayah BPS).
+        # Filter provinsi milik API domain (type=kabbyprov) tidak dipakai: saat diuji ia selalu
+        # mengirim daftar Bali, apa pun provinsinya.
+        anggota = sorted((w for w in kabkota if w["kode"][:2] == prov["kode"][:2]), key=lambda w: w["kode"])
+        if not anggota:
+            c_kab.warning("API tidak mencantumkan kabupaten/kota untuk provinsi ini.")
+            st.stop()
+        wilayah = c_kab.selectbox("Kabupaten/Kota:", anggota, format_func=_label_wilayah, key="bps_kab")
+domain = wilayah["kode"]
+nasional = domain == DOMAIN_NASIONAL
+nama_wilayah = "Nasional" if nasional else _label_wilayah(wilayah)
+if not nasional:
+    st.caption(
+        "Setiap kantor BPS daerah punya katalog tabel sendiri. Isi dan panjang deretnya bisa berbeda dari "
+        "tabel nasional, dan sebagian wilayah hanya punya sedikit tabel dinamis."
+    )
+
 try:
     with st.spinner("Memuat daftar subjek BPS..."):
-        subjek = muat_subjek()
+        subjek = muat_subjek(domain)
 except Exception as e:
     st.error(f"Gagal memuat daftar subjek BPS: {aman(e)}")
     st.stop()
 
-st.subheader("1. Pencarian Tabel Dinamis BPS (Nasional)")
+st.subheader(f"1. Pencarian Tabel Dinamis BPS ({'Nasional' if nasional else nama_lengkap(wilayah)})")
 st.markdown(
     "Pilih subjek, ketik kata kunci, atau keduanya. Pencarian dilakukan oleh server BPS dan hanya mencocokkan "
     "**judul berbahasa Indonesia** (contoh: *inflasi*, *kemiskinan*, *pengangguran*, *penduduk*)."
@@ -302,7 +384,7 @@ if not subjek_pilih and not keyword:
 
 try:
     with st.spinner("Mencari tabel di katalog BPS..."):
-        hasil_cari = cari_variabel(int(subjek_pilih), keyword)
+        hasil_cari = cari_variabel(domain, int(subjek_pilih), keyword)
 except Exception as e:
     st.error(f"Gagal memuat katalog tabel BPS: {aman(e)}")
     st.stop()
@@ -328,9 +410,10 @@ idx = st.selectbox("Pilih Tabel:", list(range(len(hasil_cari))), format_func=lam
 pilih = hasil_cari[idx]
 var_id, judul_var = int(pilih["var_id"]), pilih["title"]
 
-link_resmi = url_bps(var_id, judul_var)
+link_resmi = url_bps(var_id, judul_var, wilayah["url"])
 with st.expander("ℹ️ Definisi & Metodologi Resmi", expanded=False):
     st.markdown(f"**Judul Tabel:** {judul_var}")
+    st.markdown(f"**Wilayah (domain BPS):** {nama_wilayah}" + ("" if nasional else f" · kode domain `{domain}`"))
     st.markdown(f"**ID Variabel BPS:** `{var_id}`")
     st.markdown(f"**Subjek:** {pilih.get('sub_name') or '-'}")
     if pilih.get("unit"):
@@ -345,14 +428,15 @@ with st.expander("ℹ️ Definisi & Metodologi Resmi", expanded=False):
 # =============================================================================
 # 3. PENARIKAN DATA (hasil disimpan di session_state)
 # =============================================================================
-st.subheader("2. Penarikan Data Runtun Waktu Nasional")
+st.subheader(f"2. Penarikan Data Runtun Waktu {'Nasional' if nasional else nama_lengkap(wilayah)}")
 st.caption("Seluruh periode yang tersedia ditarik otomatis, tiga periode per panggilan sesuai batas API BPS.")
 
 if st.button("📊 Ambil Data BPS (Live API)", type="primary"):
     try:
-        meta, baris, periode, kosong, gagal = tarik_semua(var_id)
+        meta, baris, periode, kosong, gagal = tarik_semua(domain, var_id)
         st.session_state["bps_hasil"] = {
             "var_id": var_id, "judul": judul_var, "meta": meta, "rows": baris,
+            "domain": domain, "wilayah": nama_wilayah, "nama_singkat": nama_lengkap(wilayah), "situs": wilayah["url"],
             "n_periode": len(periode), "kosong": kosong, "gagal": gagal,
         }
     except Exception as e:
@@ -362,8 +446,14 @@ if st.button("📊 Ambil Data BPS (Live API)", type="primary"):
 hasil = st.session_state.get("bps_hasil")
 
 if hasil:
+    # Hasil tarikan sebelum fitur wilayah (tanpa kunci domain) dianggap nasional.
+    h_domain = hasil.get("domain", DOMAIN_NASIONAL)
+    h_nasional = h_domain == DOMAIN_NASIONAL
+    h_situs = hasil.get("situs", URL_NASIONAL)
+    h_nama = hasil.get("nama_singkat", "Indonesia")
+    akhiran = "" if h_nasional else f"_{h_domain}"
     st.divider()
-    st.markdown(f"**Hasil untuk tabel `{hasil['var_id']}`:** {hasil['judul']}")
+    st.markdown(f"**Hasil untuk tabel `{hasil['var_id']}`** · wilayah **{hasil.get('wilayah', 'Nasional')}**: {hasil['judul']}")
 
     if hasil["gagal"]:
         st.error(
@@ -384,7 +474,7 @@ if hasil:
         df["ID Variabel"] = hasil["var_id"]
         nama_ver = dim_cols[0]
         st.success(f"Berhasil menarik **{len(df)}** observasi dari {hasil['n_periode']} periode tahun BPS.")
-        st.markdown(f"🔗 **Halaman Resmi BPS:** [{hasil['judul']}]({url_bps(hasil['var_id'], hasil['judul'])})")
+        st.markdown(f"🔗 **Halaman Resmi BPS:** [{hasil['judul']}]({url_bps(hasil['var_id'], hasil['judul'], h_situs)})")
 
         # --- Pilihan dimensi: tanpa rata-rata ---
         mask = pd.Series(True, index=df.index)
@@ -396,11 +486,11 @@ if hasil:
                 dim_tetap.append(f"{c} = {nilai[0]}")
                 continue
             bawaan = nilai
-            if c == nama_ver:
-                nasional = [v for v in nilai if v.strip().upper() == "INDONESIA"]
-                bawaan = nasional if nasional else nilai
+            if c == nama_ver and h_nasional:
+                baris_indonesia = [v for v in nilai if v.strip().upper() == "INDONESIA"]
+                bawaan = baris_indonesia if baris_indonesia else nilai
             with kolom_w[i % 3]:
-                pilih_dim = st.multiselect(c, nilai, default=bawaan, key=f"bps_dim_{hasil['var_id']}_{c}")
+                pilih_dim = st.multiselect(c, nilai, default=bawaan, key=f"bps_dim_{h_domain}_{hasil['var_id']}_{c}")
             mask &= df[c].isin(pilih_dim)
         if dim_tetap:
             st.caption("Dimensi bernilai tunggal: " + " · ".join(dim_tetap))
@@ -422,16 +512,16 @@ if hasil:
             kolom_unduh = [c for c in df_view.columns if c != "_urut"]
             c1, c2, c3 = st.columns(3)
             c1.download_button("📥 Unduh CSV (tampilan terpilih)", df_view[kolom_unduh].to_csv(index=False).encode("utf-8"),
-                               f"BPS_{hasil['var_id']}.csv", "text/csv", key="dl_bps_csv", on_click="ignore")
+                               f"BPS{akhiran}_{hasil['var_id']}.csv", "text/csv", key="dl_bps_csv", on_click="ignore")
             buf = io.BytesIO()
             with pd.ExcelWriter(buf, engine="openpyxl") as w:
                 df_view[kolom_unduh].to_excel(w, index=False, sheet_name="BPS")
-            c2.download_button("📊 Unduh Excel (tampilan terpilih)", buf.getvalue(), f"BPS_{hasil['var_id']}.xlsx",
+            c2.download_button("📊 Unduh Excel (tampilan terpilih)", buf.getvalue(), f"BPS{akhiran}_{hasil['var_id']}.xlsx",
                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                key="dl_bps_xl", on_click="ignore")
             c3.download_button("📥 Unduh CSV (semua dimensi)",
                                df[[c for c in df.columns if c != "_urut"]].to_csv(index=False).encode("utf-8"),
-                               f"BPS_{hasil['var_id']}_semua_dimensi.csv", "text/csv",
+                               f"BPS{akhiran}_{hasil['var_id']}_semua_dimensi.csv", "text/csv",
                                key="dl_bps_csv_all", on_click="ignore")
 
             sitasi_bps = dict(
@@ -439,7 +529,7 @@ if hasil:
                 judul=hasil["judul"],
                 kode=str(hasil["var_id"]),
                 tahun_sumber=meta.get("last_update"),
-                url=url_bps(hasil["var_id"], hasil["judul"]),
+                url=url_bps(hasil["var_id"], hasil["judul"], h_situs),
             )
             tampilkan_sitasi(**sitasi_bps)
             # Keranjang: periode turunan ikut ke label waktu bila lebih dari satu, seperti di grafik.
@@ -447,7 +537,8 @@ if hasil:
             banyak_periode = df_view["Periode"].nunique() > 1
             dim_keranjang = [c for c in dim_cols if c != "Periode"]
             tombol_tambah(
-                sumber="BPS", kode=str(hasil["var_id"]), indikator=hasil["judul"],
+                sumber="BPS", kode=str(hasil["var_id"]) if h_nasional else f"{h_domain}-{hasil['var_id']}",
+                indikator=hasil["judul"] if h_nasional else f"{hasil['judul']} [{hasil.get('wilayah')}]",
                 frekuensi=("Per periode turunan BPS" if banyak_periode
                            else str(df_view["Periode"].iloc[0] or "-")),
                 data=pd.DataFrame({
@@ -484,7 +575,7 @@ if hasil:
             kelompok = df_g.groupby(beda, dropna=False) if beda else [((), df_g)]
             for key, g in kelompok:
                 key = key if isinstance(key, tuple) else (key,)
-                nama_garis = " · ".join(str(k) for k in key) if beda else "Indonesia (BPS)"
+                nama_garis = " · ".join(str(k) for k in key) if beda else f"{h_nama} (BPS)"
                 g = g.sort_values(["Kode Tahun (th_id)", "_urut"], kind="stable")
                 fig.add_trace(go.Scatter(
                     x=g["Waktu"], y=g["Nilai (angka)"], mode="lines+markers", name=nama_garis,
@@ -504,7 +595,10 @@ if hasil:
 
             # --- Sumber data: sumber asli diambil dari catatan yang dikirim API ---
             with st.expander("📚 Sumber Data", expanded=False):
-                st.markdown("**Basis data:** BPS WebAPI (webapi.bps.go.id), domain nasional.")
+                st.markdown(
+                    "**Basis data:** BPS WebAPI (webapi.bps.go.id), "
+                    + ("domain nasional." if h_nasional else f"domain {h_domain} ({hasil.get('wilayah')}).")
+                )
                 v_info = meta.get("var") or {}
                 if v_info.get("unit"):
                     st.markdown(f"**Satuan:** {v_info['unit']}")
