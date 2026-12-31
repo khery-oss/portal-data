@@ -90,7 +90,10 @@ def wilayah_bps():
         if str(js.get("status", "")).lower() == "error":
             raise RuntimeError(f"BPS menolak permintaan: {str(js.get('message'))[:100]}")
         isi = js.get("data")
-        daftar[jenis] = [str(b.get("domain_id")) for b in (isi[1] if isinstance(isi, list) and len(isi) > 1 else [])]
+        baris = isi[1] if isinstance(isi, list) and len(isi) > 1 else []
+        daftar[jenis] = [str(b.get("domain_id")) for b in baris]
+        if jenis == "kab":
+            situs = {str(b.get("domain_id")): str(b.get("domain_url") or "") for b in baris}
         _wajib_isi(daftar[jenis], f"Daftar wilayah BPS ({jenis})")
     aneh = [k for k in daftar["prov"] + daftar["kab"] if not (len(k) == 4 and k.isdigit())]
     if aneh:
@@ -99,7 +102,16 @@ def wilayah_bps():
     yatim = [k for k in daftar["kab"] if k[:2] not in prov]
     if yatim:
         raise RuntimeError(f"Kab/kota tanpa provinsi di daftar: {yatim[:5]}")
-    return f"{len(daftar['prov'])} provinsi, {len(daftar['kab'])} kab/kota"
+    # Halaman BPS menulis 'Kabupaten'/'Kota' hanya bila kode (01-69 / 71-99) dan alamat situs (...kab / ...kota)
+    # sepakat. Wilayah yang tidak sepakat tetap tampil tanpa jenis; di sini hanya dilaporkan.
+    tak_sepakat = []
+    for k in daftar["kab"]:
+        host = situs[k].split("//")[-1].split(".")[0].lower()
+        menurut_situs = "Kota" if host.endswith("kota") else ("Kabupaten" if host.endswith("kab") else "")
+        if menurut_situs != ("Kota" if int(k[2:]) >= 71 else "Kabupaten"):
+            tak_sepakat.append(k)
+    return (f"{len(daftar['prov'])} provinsi, {len(daftar['kab'])} kab/kota; jenis kab/kota terbaca "
+            f"{len(daftar['kab']) - len(tak_sepakat)}, tanpa jenis {len(tak_sepakat)} {tak_sepakat[:8]}")
 
 
 def halaman(berkas):

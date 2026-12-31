@@ -113,7 +113,8 @@ def test_kabupaten_kota_hanya_anggota_provinsi_dan_domainnya_dipakai():
     assert not at.exception, [e.message for e in at.exception]
     kab = at.selectbox(key="bps_kab")
     # Nama kembar dari API tetap terbedakan oleh kode dan alamat situs; Surabaya (Jatim) tidak ikut.
-    assert kab.options == ["Semarang (3322 · semarangkab.bps.go.id)", "Semarang (3374 · semarangkota.bps.go.id)"]
+    assert kab.options == ["Kabupaten Semarang (3322 · semarangkab.bps.go.id)",
+                           "Kota Semarang (3374 · semarangkota.bps.go.id)"]
     _jalankan(at, get, lambda a: a.selectbox(key="bps_kab").set_value(KAB_ITEM("3374")))
     assert catatan[-1] == ("list", {"model": "subject", "domain": "3374", "page": 1})
 
@@ -148,3 +149,23 @@ def test_kode_wilayah_tidak_wajar_ditolak():
     assert not at.exception
     assert any("tidak berbentuk 4 angka" in str(e.value) for e in at.error)
     assert "kunci-palsu" not in " ".join(str(e.value) for e in at.error)
+
+
+def test_jenis_kabkota_hanya_bila_kode_dan_situs_sepakat():
+    """Jenis dibaca dari kode wilayah dan alamat situs BPS; bila keduanya berbeda, tidak ditebak."""
+    import ast
+    sumber = (ROOT / HALAMAN).read_text(encoding="utf-8")
+    pohon = ast.parse(sumber)
+    fungsi = [n for n in pohon.body if isinstance(n, ast.FunctionDef) and n.name in ("jenis_kabkota", "nama_lengkap")]
+    ruang = {"re": __import__("re")}
+    exec(compile(ast.Module(body=fungsi, type_ignores=[]), "bps", "exec"), ruang)
+    jenis, lengkap = ruang["jenis_kabkota"], ruang["nama_lengkap"]
+    assert jenis("3204", "https://bandungkab.bps.go.id") == "Kabupaten"
+    assert jenis("3273", "https://bandungkota.bps.go.id") == "Kota"
+    assert jenis("3273", "https://bandungkab.bps.go.id") == ""      # tidak sepakat
+    assert jenis("3273", "https://bandung.bps.go.id") == ""         # situs tanpa penanda
+    assert jenis("3200", "https://jabar.bps.go.id") == ""           # provinsi
+    assert lengkap({"kode": "3204", "nama": "Bandung", "url": "https://bandungkab.bps.go.id"}) == "Kabupaten Bandung"
+    assert lengkap({"kode": "3273", "nama": "Bandung", "url": "https://bandungkota.bps.go.id"}) == "Kota Bandung"
+    assert lengkap({"kode": "3273", "nama": "Kota Bandung", "url": "https://bandungkota.bps.go.id"}) == "Kota Bandung"
+    assert lengkap({"kode": "3200", "nama": "Jawa Barat", "url": "https://jabar.bps.go.id"}) == "Jawa Barat"

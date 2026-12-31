@@ -295,11 +295,33 @@ def susun_dataframe(rows: list, meta: dict):
 # 2. KATALOG LIVE & PEMILIHAN VARIABEL
 # =============================================================================
 # --- Pilihan wilayah: nasional (bawaan), provinsi, atau kabupaten/kota. Daftar wilayah dari API domain BPS.
+def jenis_kabkota(kode: str, situs: str) -> str:
+    """'Kabupaten' atau 'Kota' untuk satu kode wilayah. API domain BPS hanya mengirim nama (contoh: 'Bandung'
+    untuk Kabupaten Bandung 3204 dan Kota Bandung 3273), jadi jenisnya dibaca dari dua penanda resmi BPS:
+    1) kode wilayah: dua angka terakhir 01-69 kabupaten, 71-99 kota;
+    2) alamat situs BPS daerahnya: ...kab.bps.go.id atau ...kota.bps.go.id.
+    Jenis hanya ditulis bila keduanya sepakat; bila tidak, dikosongkan, bukan ditebak."""
+    if len(kode) != 4 or not kode.isdigit() or kode.endswith("00"):
+        return ""
+    menurut_kode = "Kota" if int(kode[2:]) >= 71 else "Kabupaten"
+    host = re.sub(r"^https?://", "", situs or "").split("/")[0].split(".")[0].lower()
+    menurut_situs = "Kota" if host.endswith("kota") else ("Kabupaten" if host.endswith("kab") else "")
+    return menurut_kode if menurut_kode == menurut_situs else ""
+
+
+def nama_lengkap(w: dict) -> str:
+    """Nama dari API, diawali jenis kabupaten/kota bila diketahui (tidak diulang bila nama sudah memuatnya)."""
+    jenis = jenis_kabkota(w["kode"], w["url"])
+    if not jenis or w["nama"].lower().startswith(jenis.lower() + " "):
+        return w["nama"]
+    return f"{jenis} {w['nama']}"
+
+
 def _label_wilayah(w: dict) -> str:
-    """Nama dari API apa adanya, ditambah kode dan alamat situs agar nama kembar tetap terbedakan
-    (contoh: Semarang 3322 semarangkab vs Semarang 3374 semarangkota)."""
+    """Nama lengkap, kode, dan alamat situs, agar nama kembar tetap terbedakan
+    (contoh: Kabupaten Bandung 3204 bandungkab vs Kota Bandung 3273 bandungkota)."""
     situs = re.sub(r"^https?://", "", w["url"]).rstrip("/")
-    return f"{w['nama']} ({w['kode']} · {situs})" if situs else f"{w['nama']} ({w['kode']})"
+    return f"{nama_lengkap(w)} ({w['kode']} · {situs})" if situs else f"{nama_lengkap(w)} ({w['kode']})"
 
 
 TINGKAT = ["Nasional", "Provinsi", "Kabupaten/Kota"]
@@ -342,7 +364,7 @@ except Exception as e:
     st.error(f"Gagal memuat daftar subjek BPS: {aman(e)}")
     st.stop()
 
-st.subheader(f"1. Pencarian Tabel Dinamis BPS ({'Nasional' if nasional else wilayah['nama']})")
+st.subheader(f"1. Pencarian Tabel Dinamis BPS ({'Nasional' if nasional else nama_lengkap(wilayah)})")
 st.markdown(
     "Pilih subjek, ketik kata kunci, atau keduanya. Pencarian dilakukan oleh server BPS dan hanya mencocokkan "
     "**judul berbahasa Indonesia** (contoh: *inflasi*, *kemiskinan*, *pengangguran*, *penduduk*)."
@@ -406,7 +428,7 @@ with st.expander("ℹ️ Definisi & Metodologi Resmi", expanded=False):
 # =============================================================================
 # 3. PENARIKAN DATA (hasil disimpan di session_state)
 # =============================================================================
-st.subheader(f"2. Penarikan Data Runtun Waktu {'Nasional' if nasional else wilayah['nama']}")
+st.subheader(f"2. Penarikan Data Runtun Waktu {'Nasional' if nasional else nama_lengkap(wilayah)}")
 st.caption("Seluruh periode yang tersedia ditarik otomatis, tiga periode per panggilan sesuai batas API BPS.")
 
 if st.button("📊 Ambil Data BPS (Live API)", type="primary"):
@@ -414,7 +436,7 @@ if st.button("📊 Ambil Data BPS (Live API)", type="primary"):
         meta, baris, periode, kosong, gagal = tarik_semua(domain, var_id)
         st.session_state["bps_hasil"] = {
             "var_id": var_id, "judul": judul_var, "meta": meta, "rows": baris,
-            "domain": domain, "wilayah": nama_wilayah, "nama_singkat": wilayah["nama"], "situs": wilayah["url"],
+            "domain": domain, "wilayah": nama_wilayah, "nama_singkat": nama_lengkap(wilayah), "situs": wilayah["url"],
             "n_periode": len(periode), "kosong": kosong, "gagal": gagal,
         }
     except Exception as e:
